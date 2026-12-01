@@ -17,12 +17,14 @@ import org.junit.Test
 class IconLoaderTest {
     private val server = MockWebServer()
     private lateinit var loader: IconLoader
+    private lateinit var session: SessionManager
+    private val cacheDir = java.nio.file.Files.createTempDirectory("icons").toFile()
     private val webp = byteArrayOf(0x52, 0x49, 0x46, 0x46, 1, 2, 3)
 
     @Before fun setUp() {
         server.start()
-        val session = SessionManager(MemoryKeyValueStore()).apply { setServer(server.url("/").toString().trimEnd('/')) }
-        loader = IconLoader(OkHttpClient.Builder().addInterceptor(BaseUrlInterceptor(session)).build())
+        session = SessionManager(MemoryKeyValueStore()).apply { setServer(server.url("/").toString().trimEnd('/')); saveLogin("tok123", Me(id = 1, username = "u")) }
+        loader = IconLoader(IconLoader.client(session, cacheDir))
     }
 
     @After fun tearDown() = server.shutdown()
@@ -39,12 +41,32 @@ class IconLoaderTest {
         assertEquals("/api/icons/BRK-B.webp", IconLoader.urlFor("BRK-B").encodedPath)
     }
 
-    @Test fun downloadsBytesFromThePublicEndpointWithoutAuth() = runBlocking {
+    @Test fun downloadsBytesWithBearerAuthAndNoTokenInTheUrl() = runBlocking {
         server.enqueue(MockResponse().setBody(Buffer().write(webp)))
         assertArrayEquals(webp, loader.bytes("vod.l"))
         val req = server.takeRequest()
-        assertEquals("/api/icons/VOD.L.webp", req.path)
-        assertNull(req.getHeader("Authorization"))
+        assertEquals("/api/icons/VOD.L.webp?fallback=none", req.path)
+        assertEquals("Bearer tok123", req.getHeader("Authorization"))
+        assertTrue(req.getHeader("Cookie") == null && !req.path!!.contains("token"))
+    }
+
+    @Test fun signedOutSendsNoAuthHeaderAnd401IsNotRememberedOrSessionEnding() = runBlocking {
+        session.logout()
+        server.enqueue(MockResponse().setResponseCode(401))
+        assertNull(loader.bytes("AAPL"))
+        assertNull(server.takeRequest().getHeader("Authorization"))
+        assertFalse(loader.isKnownMissing("AAPL"))
+        session.saveLogin("tok2", Me(id = 1, username = "u"))
+        server.enqueue(MockResponse().setBody(Buffer().write(webp)))
+        assertArrayEquals(webp, loader.bytes("AAPL"))
+        assertEquals("Bearer tok2", server.takeRequest().getHeader("Authorization"))
+        assertTrue(session.current.loggedIn)
+    }
+
+    @Test fun rateLimitedAndOverloadedAreRetriedLaterNotRemembered() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(429)); server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "2"))
+        assertNull(loader.bytes("MSFT")); assertNull(loader.bytes("MSFT"))
+        assertFalse(loader.isKnownMissing("MSFT"))
     }
 
     @Test fun remembersNoLogoSoListsDoNotReAsk() = runBlocking {

@@ -120,4 +120,78 @@ class NetworkErrorsTest {
     }
 
     private fun fixtureMe() = com.rushify.mobile.fixture("me.json")
+
+    // ---- Rushify 0.4: overload (503 + Retry-After), non-quota 429s, no cookies ----
+
+    private fun busy(retryAfter: String? = "2") = MockResponse().setResponseCode(503).setHeader("Content-Type", "application/json")
+        .apply { if (retryAfter != null) setHeader("Retry-After", retryAfter) }.setBody("""{"detail":"Server is busy, please retry shortly."}""")
+
+    @Test fun status503IsOverloadedWithRetryAfter() {
+        env.signedIn(); env.server.enqueue(busy("7"))
+        val e = expect<ApiError.Overloaded> { env.repo.call { env.repo.api.dashboard() } }
+        assertEquals(7, e.retryAfterSec)
+        assertNotNull(e.message); assertFalse(e.message!!.contains("503"))
+        assertNotNull(env.session.current.token) // an overload never ends the session
+    }
+
+    @Test fun status503WithoutOrBadRetryAfterUsesDefaultAndClamps() {
+        env.signedIn(); env.server.enqueue(busy(null)); env.server.enqueue(busy("9999")); env.server.enqueue(busy("soon"))
+        assertEquals(2, expect<ApiError.Overloaded> { env.repo.call { env.repo.api.dashboard() } }.retryAfterSec)
+        assertEquals(30, expect<ApiError.Overloaded> { env.repo.call { env.repo.api.dashboard() } }.retryAfterSec)
+        assertEquals(2, expect<ApiError.Overloaded> { env.repo.call { env.repo.api.dashboard() } }.retryAfterSec)
+    }
+
+    @Test fun readsRetryOn503ThenSucceedWithBackoff() = runBlocking {
+        env.signedIn(); env.server.enqueue(busy()); env.server.enqueue(busy())
+        env.json("""{"rows":[{"ticker":"A"}],"net_worth_total_base":"1"}""")
+        val d = env.repo.dashboard()
+        assertEquals(1, d.value.rows.size)
+        assertEquals(listOf(2000L, 4000L), env.delays.toList()) // Retry-After, then longer
+        assertEquals(3, env.server.requestCount)
+    }
+
+    @Test fun readsGiveUpAfterTwoRetriesAndKeepCache() = runBlocking {
+        env.signedIn(); env.json("""{"rows":[{"ticker":"A"}],"net_worth_total_base":"1"}"""); env.repo.dashboard()
+        repeat(3) { env.server.enqueue(busy()) }
+        try { env.repo.dashboard(); fail() } catch (e: ApiError.Overloaded) { assertEquals(2, e.retryAfterSec) }
+        assertNotNull(env.repo.dashboardCached())
+        assertEquals(1 + 3, env.server.requestCount)
+    }
+
+    @Test fun writesAreNeverRetriedOn503() {
+        env.signedIn(); env.server.enqueue(busy())
+        expect<ApiError.Overloaded> { env.repo.call { env.repo.api.deleteManual(1) } }
+        assertEquals(1, env.server.requestCount); assertTrue(env.delays.isEmpty())
+    }
+
+    @Test fun non401ErrorsKeepSessionAnd429OutsideSyncIsRateLimitedNotQuota() {
+        env.signedIn(); env.json("""{"detail":"Synced a moment ago - wait 30 seconds."}""", 429)
+        val e = expect<ApiError.RateLimited> { env.repo.monzoSyncNow() }
+        assertTrue(e.message!!.contains("wait 30"))
+        env.server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "60").setBody("{}"))
+        assertEquals(30, expect<ApiError.RateLimited> { env.repo.call { env.repo.api.news(true) } }.retryAfterSec)
+        assertNotNull(env.session.current.token)
+    }
+
+    @Test fun truncatedJsonIsAFriendlyServerErrorAndKeepsCache() = runBlocking {
+        env.signedIn(); env.json("""{"rows":[{"ticker":"A"}],"net_worth_total_base":"1"}"""); env.repo.dashboard()
+        env.json("""{"rows":[{"ticker":"A"},{"tick""")
+        try { env.repo.dashboard(); fail() } catch (e: ApiError) { assertFalse(e.message!!.contains("Exception")) }
+        assertNotNull(env.repo.dashboardCached())
+    }
+
+    @Test fun slowResponseTimesOutWithAFriendlyMessage() {
+        env.signedIn(); env.server.enqueue(MockResponse().setBody("{}").setBodyDelay(3, TimeUnit.SECONDS))
+        val e = expect<ApiError.Network> { env.repo.call { env.repo.api.dashboard() } }
+        assertTrue(e.message!!.contains("too long"))
+    }
+
+    @Test fun clientsNeverStoreOrSendCookies() {
+        assertEquals(okhttp3.CookieJar.NO_COOKIES, Network.client(env.session).cookieJar)
+        assertEquals(okhttp3.CookieJar.NO_COOKIES, IconLoader.client(env.session, java.nio.file.Files.createTempDirectory("c").toFile()).cookieJar)
+        env.signedIn(); env.server.enqueue(MockResponse().setHeader("Set-Cookie", "rushify_token=abc; Path=/").setBody("""{"status":"ok"}"""))
+        env.server.enqueue(MockResponse().setBody("""{"status":"ok"}"""))
+        runBlocking { env.repo.call { env.repo.api.health() }; env.repo.call { env.repo.api.health() } }
+        env.server.takeRequest(); assertNull(env.server.takeRequest().getHeader("Cookie"))
+    }
 }

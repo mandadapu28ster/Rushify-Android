@@ -20,7 +20,7 @@ import okhttp3.Request
  *
  * Three caches: OkHttp's disk cache honours the server's Cache-Control (so a logo is downloaded once per month),
  * [memory] keeps decoded bitmaps for scrolling lists, and [missing] remembers symbols the server has no logo for
- * (404) for this process so lists do not re-ask. Callers draw a letter badge when [image] returns null.
+ * (404) for this process so lists do not re-ask. 401/503 are never remembered, so logos load once signed in or after a retry. Callers draw a letter badge when [image] returns null.
  */
 class IconLoader(private val client: OkHttpClient) {
     private val memory = LruCache<String, ImageBitmap>(300)
@@ -72,15 +72,32 @@ class IconLoader(private val client: OkHttpClient) {
 
         /** Placeholder host: the client's BaseUrlInterceptor swaps in the stored server. */
         fun urlFor(key: String): HttpUrl = HttpUrl.Builder().scheme("http").host("localhost")
-            .addPathSegments("api/icons").addPathSegment("$key.webp").build()
+            .addPathSegments("api/icons").addPathSegment("$key.webp")
+            // The server otherwise answers 200 with its own generated letter badge; the app draws its own, so ask for a plain 404.
+            .addQueryParameter("fallback", "none").build()
 
-        /** Same server rewrite as the API client, but no auth header (the endpoint is public) and a 20 MB disk cache. */
+        /**
+         * Same server rewrite as the API client, a 20 MB disk cache, and the session's Bearer token in the header
+         * (the endpoint has required auth since backend 0.4; the token is never put in the URL). Unlike [AuthInterceptor]
+         * a 401 here does not end the session: only real API calls decide that. The response is `Cache-Control: private`
+         * and has no per-user content, so the URL-keyed disk cache stays valid across sign-ins.
+         */
         fun client(session: SessionManager, cacheDir: File): OkHttpClient = OkHttpClient.Builder()
             .addInterceptor(BaseUrlInterceptor(session))
+            .addInterceptor(BearerHeaderInterceptor(session))
             .cache(Cache(File(cacheDir, "icons"), 20L * 1024 * 1024))
             .followSslRedirects(false)
             .callTimeout(15, TimeUnit.SECONDS)
             .build()
+    }
+}
+
+/** Adds `Authorization: Bearer <token>` when signed in; never touches the session state. */
+class BearerHeaderInterceptor(private val session: SessionManager) : okhttp3.Interceptor {
+    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
+        val token = session.current.token
+        val req = chain.request()
+        return chain.proceed(if (token.isNullOrEmpty()) req else req.newBuilder().header("Authorization", "Bearer $token").build())
     }
 }
 

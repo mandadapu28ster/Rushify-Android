@@ -9,17 +9,31 @@ class RushifyRepository(
     val api: ApiService,
     val session: SessionManager,
     private val dao: CacheDao,
+    private val retryDelay: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private companion object { const val READ_RETRIES = 2 }
+
     private fun key(name: String) = "${session.current.cacheScope}|$name"
 
-    /** Runs an API call and maps every failure to an [ApiError]. */
-    suspend fun <T> call(block: suspend () -> T): T = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (t: Throwable) {
-        throw mapError(t, hadAuth = session.current.token != null || session.current.expired)
+    /**
+     * Runs an API call and maps every failure to an [ApiError]. With [retries] > 0 (idempotent reads only) a
+     * 503 "server busy" is retried after the server's `Retry-After` (backing off a little more each time).
+     */
+    suspend fun <T> call(retries: Int = 0, block: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val err = mapError(t, hadAuth = session.current.token != null || session.current.expired)
+                if (err !is ApiError.Overloaded || attempt >= retries) throw err
+                retryDelay(err.retryAfterSec * 1000L * (attempt + 1))
+                attempt++
+            }
+        }
     }
 
     suspend fun <T> cached(name: String, ser: KSerializer<T>): Cached<T>? {
@@ -32,7 +46,7 @@ class RushifyRepository(
      * the previous cached copy is returned instead.
      */
     suspend fun <T> refresh(name: String, ser: KSerializer<T>, isEmpty: (T) -> Boolean = { false }, fetch: suspend () -> T): Cached<T> {
-        val fresh = call(fetch)
+        val fresh = call(retries = READ_RETRIES, block = fetch)
         if (isEmpty(fresh)) {
             cached(name, ser)?.let { return it }
         }
@@ -97,7 +111,7 @@ class RushifyRepository(
 
     suspend fun corporateCached() = cached("corporate", corporateSer)
     suspend fun corporate() = refresh("corporate", corporateSer) { api.corporateActions() }
-    suspend fun manualHoldings() = call { api.manualHoldings() }
+    suspend fun manualHoldings() = call(retries = READ_RETRIES) { api.manualHoldings() }
 
     suspend fun tickerMapsCached() = cached("ticker-maps", TickerMaps.serializer())
     suspend fun tickerMaps() = refresh("ticker-maps", TickerMaps.serializer()) { api.tickerMaps() }
@@ -114,8 +128,8 @@ class RushifyRepository(
     /** Like the web: refresh Monzo when a page opens, only if the server says it is stale. Failure is ignored. */
     suspend fun monzoRefreshIfStale(): Boolean = try { call { api.monzoRefreshIfStale().refreshed } } catch (e: ApiError) { false }
 
-    suspend fun credentialFlags(): CredentialFlags = call { api.credentialFlags() }
-    suspend fun snaptradeConnections(): List<SnaptradeConnection> = call { api.snaptradeConnections() }
+    suspend fun credentialFlags(): CredentialFlags = call(retries = READ_RETRIES) { api.credentialFlags() }
+    suspend fun snaptradeConnections(): List<SnaptradeConnection> = call(retries = READ_RETRIES) { api.snaptradeConnections() }
 
     /** Not cached: it only decides whether the AI composer is enabled. Failure means "unknown", not "not set up". */
     suspend fun aiCredentials(): AiCredentialsStatus? = try { call { api.aiCredentialsStatus() } } catch (e: ApiError) { null }

@@ -149,7 +149,7 @@ class WatchlistsViewModel(private val repo: RushifyRepository) : CachedViewModel
     fun addSymbol(list: Watchlist, hit: SymbolHit, fetchNews: Boolean) {
         if (WatchlistRules.atItemCap(state.value.data?.value, list)) { edit.value = WatchEditUi(error = "This list is full."); return }
         clearSearch()
-        change("${hit.symbol} added.") { repo.call { repo.api.addWatchItem(list.id, WatchItemCreate(hit.symbol, hit.name, hit.exchange, fetchNews)) } }
+        change("${hit.symbol} added.") { repo.call { repo.api.addWatchItem(list.id, WatchItemCreate(hit.symbol, hit.name ?: hit.symbol, hit.exchange, fetchNews)) } }
     }
 
     fun toggleNews(list: Watchlist, item: WatchItem) = change(null) { repo.call { repo.api.patchWatchItem(list.id, item.id, WatchItemPatch(!item.fetchNews)) } }

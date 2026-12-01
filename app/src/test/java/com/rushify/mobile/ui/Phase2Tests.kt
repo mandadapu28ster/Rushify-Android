@@ -106,7 +106,10 @@ class Phase2Tests {
         val vm = DashboardViewModel(env.repo); vm.load(); await(vm.state) { it.data != null }
         val before = env.count("GET", "/api/portfolio/dashboard")
         vm.dismissTickerAttention(); vm.dismissTickerAttention()
-        Thread.sleep(400)
+        // wait for the single POST and the reload instead of a fixed sleep (slow CI runners miss 400 ms)
+        val deadline = System.currentTimeMillis() + 5_000
+        while ((env.count("GET", "/api/portfolio/dashboard") <= before || vm.dismiss.value.busy) && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        Thread.sleep(200)   // leave room for a (wrong) second POST to show up
         assertEquals(1, env.count("POST", "/api/portfolio/ticker-attention-banner/dismiss"))
         assertTrue(env.count("GET", "/api/portfolio/dashboard") > before)
         assertFalse(vm.dismiss.value.busy); assertNull(vm.dismiss.value.error)

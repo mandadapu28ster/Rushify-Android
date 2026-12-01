@@ -26,7 +26,9 @@ class TestEnv(timeoutSec: Long = 3) {
     val session = SessionManager(MemoryKeyValueStore())
     val dao = FakeCacheDao()
     var now = 1_000L
-    val repo = RushifyRepository(Network.api(session, Network.client(session, timeoutSec)), session, dao) { now }
+    /** Back-off delays the repository asked for (milliseconds); tests never actually sleep. */
+    val delays = java.util.concurrent.CopyOnWriteArrayList<Long>()
+    val repo = RushifyRepository(Network.api(session, Network.client(session, timeoutSec)), session, dao, retryDelay = { delays += it }) { now }
     val baseUrl: String get() = server.url("/").toString().trimEnd('/')
 
     fun signedIn(token: String = "jwt-token", userId: Int = 7) {

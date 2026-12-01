@@ -74,6 +74,10 @@ class RushifySyncWorker(context: Context, params: WorkerParameters) : CoroutineW
                 ListenableWorker.Result.success() // user must sign in again; nothing to retry
             } catch (e: ApiError.Network) {
                 ListenableWorker.Result.retry()
+            } catch (e: ApiError.Overloaded) {
+                ListenableWorker.Result.retry() // 503 busy: WorkManager backs off
+            } catch (e: ApiError.RateLimited) {
+                ListenableWorker.Result.retry()
             } catch (e: ApiError) {
                 ListenableWorker.Result.success()
             }

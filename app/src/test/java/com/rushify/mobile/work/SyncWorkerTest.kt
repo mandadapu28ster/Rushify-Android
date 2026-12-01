@@ -71,4 +71,10 @@ class SyncWorkerTest {
         val r = runBlocking { RushifySyncWorker.refresh(e2.repo, e2.session) { } }
         assertEquals(ListenableWorker.Result.retry(), r)
     }
+
+    @Test fun overloadedServerRetriesLater() {
+        env.route("GET", "/api/portfolio/dashboard") { env.ok("""{"detail":"Server is busy, please retry shortly."}""", 503).setHeader("Retry-After", "2") }
+        assertEquals(ListenableWorker.Result.retry(), run())
+        assertTrue(env.session.current.loggedIn)
+    }
 }

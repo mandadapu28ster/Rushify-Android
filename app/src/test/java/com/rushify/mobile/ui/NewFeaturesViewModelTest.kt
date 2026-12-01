@@ -112,10 +112,14 @@ class NewFeaturesViewModelTest {
         env.route("GET", "/api/monzo/status") { env.ok(fixture("monzo.json")) }
         env.route("POST", "/api/monzo/sync") { MockResponse().setResponseCode(204) }   // empty body must not crash
         val vm = MonzoViewModel(env.repo); vm.load(); await(vm.state) { it.data != null }
-        var dashboardRefreshed = false
-        vm.syncNow { dashboardRefreshed = true }
+        val dashboardRefreshed = java.util.concurrent.atomic.AtomicBoolean(false)
+        vm.syncNow { dashboardRefreshed.set(true) }
         val s = await(vm.sync) { it.message != null }
-        assertFalse(s.message, s.failed); assertTrue(dashboardRefreshed)
+        assertFalse(s.message, s.failed)
+        // the callback runs just after the message is published; wait for it instead of racing it
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!dashboardRefreshed.get() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertTrue(dashboardRefreshed.get())
         assertEquals(1, env.count("POST", "/api/monzo/sync"))
     }
 

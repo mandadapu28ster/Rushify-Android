@@ -176,7 +176,7 @@ class NetworkErrorsTest {
     @Test fun truncatedJsonIsAFriendlyServerErrorAndKeepsCache() = runBlocking {
         env.signedIn(); env.json("""{"rows":[{"ticker":"A"}],"net_worth_total_base":"1"}"""); env.repo.dashboard()
         env.json("""{"rows":[{"ticker":"A"},{"tick""")
-        try { env.repo.dashboard(); fail() } catch (e: ApiError) { assertFalse(e.message!!.contains("Exception")) }
+        try { env.repo.dashboard(); fail() } catch (e: ApiError) { assertFalse(e.message!!.contains("Exception")); assertFalse(e.message!!.contains("unexpected end")) }
         assertNotNull(env.repo.dashboardCached())
     }
 

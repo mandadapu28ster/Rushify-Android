@@ -59,6 +59,7 @@ fun mapError(t: Throwable, hadAuth: Boolean): ApiError = when (t) {
         }
     }
     is java.net.SocketTimeoutException -> ApiError.Network("The server took too long to respond. Please try again.")
+    is java.io.EOFException, is java.net.ProtocolException -> ApiError.Network("The server's reply was cut off. Please try again.")
     is IOException -> ApiError.Network(t.message ?: "Network error")
     is kotlinx.serialization.SerializationException -> ApiError.Server(200, "Unexpected response from server")
     else -> ApiError.Network(t.message ?: "Unknown error")

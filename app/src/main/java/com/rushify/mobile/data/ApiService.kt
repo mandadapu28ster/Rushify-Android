@@ -57,6 +57,9 @@ interface ApiService {
     /** Response<T>: a 204 or empty body is still a success; HTTP errors are raised by the repository. */
     @POST("api/monzo/sync") suspend fun monzoSync(): Response<MonzoSyncResult>
     @POST("api/monzo/refresh-if-stale") suspend fun monzoRefreshIfStale(): MonzoRefreshResult
+    @GET("api/lightyear/status") suspend fun lightyearStatus(): LightyearStatus
+    /** Response<T>: HTTP errors (429 limit, 409 reconnect/running, 502 upstream) are raised by the repository. No refresh-if-stale exists for Lightyear. */
+    @POST("api/lightyear/sync") suspend fun lightyearSync(): Response<LightyearSyncResult>
     @GET("api/corporate-actions") suspend fun corporateActions(): List<CorporateAction>
     @PATCH("api/corporate-actions/{id}") suspend fun resolveCorporateAction(@Path("id") id: Int, @Body body: CorporateActionResolve): CorporateAction
     @GET("api/portfolio/ticker-maps") suspend fun tickerMaps(): TickerMaps

@@ -213,7 +213,7 @@ private fun GroupHeader(g: HoldingGroup, exposure: ExposureFilter, ccy: String, 
         HeaderMetric("Unrealised", g.totalPnl, ccy, hide, signed = true)
         HeaderMetric("Cash payouts", payouts, ccy, hide)
         Muted("XIRR: ${Fmt.percentFromFraction(acc?.xirrAnnual)}", Modifier.testTag("xirr_${g.key}"))
-    } else if (g.kind == GroupKind.CSV) {
+    } else if (g.kind == GroupKind.CSV || g.kind == GroupKind.LIGHTYEAR) {
         HeaderMetric("Realised", acc?.realisedGainBaseSum, ccy, hide, signed = true); HeaderMetric("Unrealised", g.totalPnl, ccy, hide, signed = true)
     } else if (g.kind == GroupKind.MANUAL_LISTED) {
         HeaderMetric("Unrealised", g.totalPnl, ccy, hide, signed = true)
@@ -256,7 +256,7 @@ private fun GroupBody(
                 }
             }
         }
-        if (g.kind == GroupKind.T212 || g.kind == GroupKind.SNAPTRADE || g.kind == GroupKind.CSV) {
+        if (g.brokerLike) {
             if (g.closed.isNotEmpty()) {
                 Text("Closed (order history, no open quantity)", color = RColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 g.closed.forEach { ClosedCard(it, ccy, hide) }
@@ -270,7 +270,7 @@ private fun lotLabel(r: HoldingRow, kind: GroupKind, i: Int) =
 
 @Composable
 private fun MultiHeader(m: HoldingItem.Multi, kind: GroupKind, ccy: String, hide: Boolean, open: Boolean, onClick: () -> Unit) {
-    val noun = when (kind) { GroupKind.MANUAL_LISTED -> "lots"; GroupKind.SNAPTRADE -> "SnapTrade lines"; GroupKind.CSV -> "CSV import lines"; GroupKind.T212 -> "Trading 212 lines"; else -> "lines" }
+    val noun = when (kind) { GroupKind.MANUAL_LISTED -> "lots"; GroupKind.SNAPTRADE -> "SnapTrade lines"; GroupKind.CSV -> "CSV import lines"; GroupKind.LIGHTYEAR -> "Lightyear lines"; GroupKind.T212 -> "Trading 212 lines"; else -> "lines" }
     val value = m.rows.fold(BigDecimal.ZERO) { a, r -> a + (r.marketValueBase ?: BigDecimal.ZERO) }
     val pnl = m.rows.mapNotNull { it.pnlStockBase }.takeIf { it.isNotEmpty() }?.fold(BigDecimal.ZERO, BigDecimal::add)
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 6.dp).testTag("multi_${m.ticker}")) {

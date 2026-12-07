@@ -226,9 +226,9 @@ class SyncViewModel(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SyncScreen(vm: SyncViewModel, monzo: MonzoViewModel? = null, onMonzoSynced: () -> Unit = {}, showTitle: Boolean = true) {
+fun SyncScreen(vm: SyncViewModel, monzo: MonzoViewModel? = null, onMonzoSynced: () -> Unit = {}, lightyear: LightyearViewModel? = null, onLightyearSynced: () -> Unit = {}, showTitle: Boolean = true) {
     val s by vm.ui.collectAsState()
-    LaunchedEffect(Unit) { vm.load(); monzo?.load() }
+    LaunchedEffect(Unit) { vm.load(); monzo?.load(); lightyear?.load() }
     var confirm by remember { mutableStateOf<Broker?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(s.portalUrl) { s.portalUrl?.let { u -> vm.portalOpened(); runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } } }
@@ -258,7 +258,8 @@ fun SyncScreen(vm: SyncViewModel, monzo: MonzoViewModel? = null, onMonzoSynced: 
                 }
             }
             if (monzo != null) MonzoSyncCard(monzo, onMonzoSynced)
-            Muted("Manual syncs are limited to 3 per rolling 24 hours for Trading 212 and for SnapTrade. Monzo has no daily limit.")
+            if (lightyear != null) LightyearSyncCard(lightyear, onLightyearSynced)
+            Muted("Manual syncs are limited to 3 per rolling 24 hours for Trading 212, SnapTrade and Lightyear. Monzo has no daily limit.")
         }
     }
     confirm?.let { b ->

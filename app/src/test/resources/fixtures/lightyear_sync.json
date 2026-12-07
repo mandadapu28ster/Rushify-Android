@@ -1,0 +1,3 @@
+{"connected":true,"status":"connected","last_error":null,"last_synced_at":"2026-12-07T10:15:00Z","holdings_count":7,"balance_rows":2,
+ "manual_sync":{"max_per_24h":3,"used_in_window":2,"remaining":1},
+ "sync":{"accounts":2,"holdings":7,"balances":2,"fills":12,"dividends":3,"interest":1,"errors":["interest: skipped 1 row"]}}

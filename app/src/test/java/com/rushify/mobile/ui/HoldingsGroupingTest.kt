@@ -33,7 +33,7 @@ class HoldingsGroupingTest {
     @Test fun manualPropertyHasFriendlyGroupName() = assertTrue(HoldingGroups.build(rows, "", HoldingSort.Value).any { it.name == "Property (manual)" })
 
     @Test fun groupsFollowTheWebOrderBrokersThenMonzoThenManual() {
-        val rank = listOf(GroupKind.T212, GroupKind.SNAPTRADE, GroupKind.CSV, GroupKind.MONZO, GroupKind.MANUAL_LISTED, GroupKind.MANUAL_PROPERTY, GroupKind.MANUAL_CASH, GroupKind.MANUAL_OTHER, GroupKind.OTHER)
+        val rank = listOf(GroupKind.T212, GroupKind.SNAPTRADE, GroupKind.CSV, GroupKind.LIGHTYEAR, GroupKind.MONZO, GroupKind.MANUAL_LISTED, GroupKind.MANUAL_PROPERTY, GroupKind.MANUAL_CASH, GroupKind.MANUAL_OTHER, GroupKind.OTHER)
         val kinds = HoldingGroups.build(rows, "", HoldingSort.Value).map { it.kind }
         assertEquals(kinds.sortedBy { rank.indexOf(it) }, kinds)
     }

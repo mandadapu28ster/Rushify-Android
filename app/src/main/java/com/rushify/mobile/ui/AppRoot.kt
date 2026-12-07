@@ -74,6 +74,7 @@ private fun factory(c: AppContainer) = object : ViewModelProvider.Factory {
         BenchmarksViewModel::class.java -> BenchmarksViewModel(c.repo)
         DividendsViewModel::class.java -> DividendsViewModel(c.repo)
         MonzoViewModel::class.java -> MonzoViewModel(c.repo)
+        LightyearViewModel::class.java -> LightyearViewModel(c.repo)
         CorporateViewModel::class.java -> CorporateViewModel(c.repo)
         TickerMapsViewModel::class.java -> TickerMapsViewModel(c.repo)
         AiViewModel::class.java -> AiViewModel(c.repo)
@@ -180,6 +181,7 @@ private fun MainScaffold(
     val bench: BenchmarksViewModel = viewModel(key = "$scopeKey/bench", factory = f)
     val dividends: DividendsViewModel = viewModel(key = "$scopeKey/dividends", factory = f)
     val monzo: MonzoViewModel = viewModel(key = "$scopeKey/monzo", factory = f)
+    val lightyear: LightyearViewModel = viewModel(key = "$scopeKey/lightyear", factory = f)
     val corporate: CorporateViewModel = viewModel(key = "$scopeKey/corporate", factory = f)
     val maps: TickerMapsViewModel = viewModel(key = "$scopeKey/maps", factory = f)
     val ai: AiViewModel = viewModel(key = "$scopeKey/ai", factory = f)
@@ -218,7 +220,7 @@ private fun MainScaffold(
                 if (d != null) when (d) {
                     Dest.Performance -> PerformanceScreen(growth, bench, dividends, dashboard, equity) { dest = null }
                     Dest.Holdings -> SubScreen("Holdings", { dest = null }) { HoldingsScreen(dashboard, rollups, manual, onWritten, showTitle = false) }
-                    Dest.Sync -> SubScreen("Sync", { dest = null }) { SyncScreen(sync, monzo, onMonzoSynced = { dashboard.refresh(); rollups.refresh() }, showTitle = false) }
+                    Dest.Sync -> SubScreen("Sync", { dest = null }) { SyncScreen(sync, monzo, onMonzoSynced = { dashboard.refresh(); rollups.refresh() }, lightyear = lightyear, onLightyearSynced = { dashboard.refresh(); rollups.refresh() }, showTitle = false) }
                     Dest.Corporate -> CorporateScreen(corporate, maps, onBack = { dest = null }, onMapsChanged = { dashboard.refresh(); rollups.refresh() })
                     Dest.Ai -> AiScreen(ai) { dest = null }
                     Dest.Connections -> ConnectionsScreen(connections) { dest = null }

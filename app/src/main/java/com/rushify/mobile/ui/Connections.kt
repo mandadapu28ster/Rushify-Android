@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rushify.mobile.data.ApiError
 import com.rushify.mobile.data.CredentialFlags
+import com.rushify.mobile.data.LightyearStatus
 import com.rushify.mobile.data.MonzoStatus
 import com.rushify.mobile.data.RushifyRepository
 import com.rushify.mobile.data.SnaptradeConnection
@@ -39,7 +40,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ConnectionsData(
-    val flags: CredentialFlags, val sync: SyncStatus?, val snaptrade: SnaptradeStatus?, val monzo: MonzoStatus?, val connections: List<SnaptradeConnection>,
+    val flags: CredentialFlags, val sync: SyncStatus?, val snaptrade: SnaptradeStatus?, val monzo: MonzoStatus?, val connections: List<SnaptradeConnection>, val lightyear: LightyearStatus? = null,
 )
 data class ConnectionsUi(val loading: Boolean = false, val error: String? = null, val data: ConnectionsData? = null)
 
@@ -59,8 +60,9 @@ class ConnectionsViewModel(private val repo: RushifyRepository) : ViewModel() {
                     val sync = async { runCatching { repo.call { repo.api.syncStatus() } }.getOrNull() }
                     val snap = async { runCatching { repo.call { repo.api.snaptradeStatus() } }.getOrNull() }
                     val monzo = async { runCatching { repo.call { repo.api.monzoStatus() } }.getOrNull() }
+                    val ly = async { runCatching { repo.call { repo.api.lightyearStatus() } }.getOrNull() }
                     val conns = async { runCatching { repo.snaptradeConnections() }.getOrDefault(emptyList()) }
-                    ConnectionsData(flags.await(), sync.await(), snap.await(), monzo.await(), conns.await())
+                    ConnectionsData(flags.await(), sync.await(), snap.await(), monzo.await(), conns.await(), ly.await())
                 }
                 ui.value = ConnectionsUi(data = d)
             } catch (e: ApiError) {
@@ -118,6 +120,13 @@ fun ConnectionsScreen(vm: ConnectionsViewModel, onBack: () -> Unit) {
                     SectionTitle("Monzo")
                     Row3("Status", monzoLabel(d.monzo), d.monzo?.status == "connected")
                     d.monzo?.takeIf { it.status == "connected" }?.let { Muted("${Fmt.plural(it.balanceRows, "balance")} · last synced ${it.lastSyncedAt?.let { t -> Fmt.stamp(t) } ?: "never"}") }
+                }
+                RCard(Modifier.testTag("conn_lightyear")) {
+                    SectionTitle("Lightyear")
+                    Row3("Status", lightyearLabel(d.lightyear), lightyearConnected(d.lightyear))
+                    d.lightyear?.takeIf { lightyearConnected(it) }?.let { Muted("${Fmt.plural(it.holdingsCount, "holding")} · ${Fmt.plural(it.balanceRows, "balance")} · last synced ${it.lastSyncedAt?.let { t -> Fmt.stamp(t) } ?: "never"}") }
+                    if (lightyearNeedsReconnect(d.lightyear)) Muted(LightyearMessages.NEEDS_RECONNECT, Modifier.padding(top = 4.dp))
+                    else if (d.lightyear?.connected == false) Muted(LightyearMessages.NOT_CONNECTED, Modifier.padding(top = 4.dp))
                 }
                 RCard(Modifier.testTag("conn_ai")) {
                     SectionTitle("AI assistant")

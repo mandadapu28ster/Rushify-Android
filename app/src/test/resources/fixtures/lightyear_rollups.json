@@ -1,0 +1,10 @@
+{"lines":[
+ {"source":"lightyear","account_ref":"lightyear:abc-isa","broker_ticker":"AAPL","display_ticker":"AAPL","exposure":"open_full","fill_row_count":3},
+ {"source":"lightyear","account_ref":"lightyear:abc-isa","broker_ticker":"TSLA","display_ticker":"TSLA","instrument_name":"Tesla","exposure":"closed_history","fill_row_count":2},
+ {"source":"lightyear","account_ref":"lightyear:old-9","broker_ticker":"NFLX","display_ticker":"NFLX","instrument_name":"Netflix","exposure":"closed_history","fill_row_count":1}
+],
+"accounts":[
+ {"source":"lightyear","account_ref":"lightyear:abc-isa","display_label":"Lightyear · ISA","listed_investments_mv_base_sum":"300.00"},
+ {"source":"lightyear","account_ref":"lightyear:cash-9","display_label":"Lightyear · Cash ISA","listed_investments_mv_base_sum":"0"},
+ {"source":"lightyear","account_ref":"lightyear:old-9","display_label":"Lightyear · Invest (old)"}
+]}

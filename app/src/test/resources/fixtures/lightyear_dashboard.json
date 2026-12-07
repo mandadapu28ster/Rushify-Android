@@ -1,0 +1,7 @@
+{"base_currency":"GBP","rows":[
+ {"ticker":"AAPL","instrument_name":"Apple","source":"lightyear","broker_label":"Lightyear · ISA","broker_account_ref":"lightyear:ABC-ISA","account_kind":"isa","asset_kind":"listed","quantity":"2","currency":"USD","market_value_base":"300.00","pnl_stock_base":"20.00"},
+ {"ticker":"CASH.lightyear.1","instrument_name":"Cash","source":"lightyear","broker_label":"Lightyear · ISA","broker_account_ref":"lightyear:ABC-ISA","account_kind":"isa","asset_kind":"cash","currency":"GBP","market_value_base":"50.00"},
+ {"ticker":"CASH.lightyear.2","instrument_name":"Cash ISA","source":"lightyear","broker_label":"Lightyear · Cash ISA","broker_account_ref":"lightyear:CASH-9","account_kind":"cash_isa","asset_kind":"cash","currency":"GBP","market_value_base":"1000.00"},
+ {"ticker":"MSFT","instrument_name":"Microsoft","source":"lightyear","broker_label":"Lightyear · Invest","broker_account_ref":"lightyear:INV-1","account_kind":"invest","asset_kind":"listed","quantity":"1","currency":"USD","market_value_base":"400.00","pnl_stock_base":"5.00"},
+ {"ticker":"VOD","instrument_name":"Vodafone","source":"t212","broker_label":"Trading 212 · Invest","account_kind":"invest","asset_kind":"listed","quantity":"10","currency":"GBP","market_value_base":"70.00"}
+]}

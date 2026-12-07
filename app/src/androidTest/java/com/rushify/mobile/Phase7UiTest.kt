@@ -38,7 +38,7 @@ class Phase7NavigationUiTest {
 
     @Test fun moreListsHoldingsAndSyncButNotMonzo() {
         more()
-        waitText("Holdings"); waitText("Sync"); waitText("Trading 212, SnapTrade and Monzo")
+        waitText("Holdings"); waitText("Sync"); waitText("Trading 212, SnapTrade, Lightyear and Monzo")
         assert(tagged("menu_Holdings") && tagged("menu_Sync"))
         assert(!tagged("menu_Monzo") && !has("Balances and sync"))
         assert(Dest.entries.none { it.name == "Monzo" })

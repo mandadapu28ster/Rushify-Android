@@ -64,7 +64,7 @@ object Custodian {
         if (parts.size >= 2) {
             val last = parts.last().trim()
             if (isWrapperSuffix(last)) return institutionLabelForReport(parts.dropLast(1).joinToString(" · "))
-            if (source == "snaptrade" || source == "csv") return institutionLabelForReport(parts.dropLast(1).joinToString(" · "))
+            if (source == "snaptrade" || source == "csv" || source == "lightyear") return institutionLabelForReport(parts.dropLast(1).joinToString(" · "))
         }
         return institutionLabelForReport(peelTrailingWrapper(bl))
     }
@@ -79,7 +79,7 @@ object Custodian {
             return institutionLabelForReport(manual)
         }
         val bl = (r.brokerLabel ?: "").trim()
-        if (bl.isEmpty()) return institutionLabelForReport(when (r.source) { "t212" -> "Trading 212"; "snaptrade" -> "SnapTrade"; else -> r.source.trim().ifEmpty { "Other" } })
+        if (bl.isEmpty()) return institutionLabelForReport(when (r.source) { "t212" -> "Trading 212"; "snaptrade" -> "SnapTrade"; "lightyear" -> "Lightyear"; else -> r.source.trim().ifEmpty { "Other" } })
         return institutionFromBrokerLabel(bl, r.source)
     }
 

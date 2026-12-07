@@ -18,7 +18,7 @@ enum class ExposureFilter(val label: String, val hint: String) {
     Closed("Closed (history)", "Exited in the broker app: no open line. Closed instruments appear inside each broker account below."),
 }
 
-enum class GroupKind { T212, SNAPTRADE, CSV, MONZO, MANUAL_LISTED, MANUAL_CASH, MANUAL_PROPERTY, MANUAL_OTHER, OTHER }
+enum class GroupKind { T212, SNAPTRADE, CSV, LIGHTYEAR, MONZO, MANUAL_LISTED, MANUAL_CASH, MANUAL_PROPERTY, MANUAL_OTHER, OTHER }
 
 object HoldingsLogic {
     /** Same order as the backend's venue map; longer `_WBAG_EQ` before `_WB_EQ`. */
@@ -61,7 +61,7 @@ object HoldingsLogic {
         return k.isEmpty() || k == "listed" || k == "equity"
     }
 
-    private val BROKER_SOURCES = setOf("t212", "snaptrade", "csv")
+    private val BROKER_SOURCES = setOf("t212", "snaptrade", "csv", "lightyear")
 
     fun isBrokerCash(r: HoldingRow) = (r.source in BROKER_SOURCES || r.source == "monzo") && r.assetKind == "cash"
 
@@ -113,6 +113,10 @@ object HoldingsLogic {
         if (rollup.source == "t212") {
             val ak = (r.accountKind ?: "invest").lowercase().ifEmpty { "invest" }
             return rollup.accountRef.trim().lowercase() == "t212:$ak"
+        }
+        if (rollup.source == "lightyear") {
+            val ref = (r.brokerAccountRef ?: "").trim().lowercase()
+            return ref.isNotEmpty() && rollup.accountRef.trim().lowercase() == ref
         }
         val aid = (r.snaptradeAccountId ?: "").trim()
         return aid.isNotEmpty() && rollup.accountRef.trim().lowercase() == "snaptrade:${aid.lowercase()}"
@@ -223,6 +227,7 @@ object HoldingsLogic {
             val name = if (slug == "trading212") "Trading 212" else slug.split("-").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
             return "$name · ${KIND_SHORT[kind] ?: kind.uppercase()} (CSV)"
         }
+        if (ref.startsWith("lightyear:")) return "Lightyear · ${ref.removePrefix("lightyear:").let { if (it.length > 14) "${it.take(8)}…${it.takeLast(4)}" else it }}"
         if (ref.startsWith("snaptrade:")) {
             val id = ref.removePrefix("snaptrade:")
             snaptradeLabels[id]?.let { return "$it · SnapTrade" }
@@ -304,7 +309,7 @@ data class HoldingGroup(
     val closed: List<RollupLine> = emptyList(),
 ) {
     private val isCash = { r: HoldingRow -> r.assetKind == "cash" }
-    val brokerLike get() = kind == GroupKind.T212 || kind == GroupKind.SNAPTRADE || kind == GroupKind.CSV
+    val brokerLike get() = kind == GroupKind.T212 || kind == GroupKind.SNAPTRADE || kind == GroupKind.CSV || kind == GroupKind.LIGHTYEAR
     val listedRows get() = rows.filter { HoldingsLogic.isListedAssetKind(it.assetKind) }
     val positionCount get() = rows.count { !isCash(it) }
     val cashValue: BigDecimal get() = rows.filter(isCash).fold(BigDecimal.ZERO) { a, r -> a + (r.marketValueBase ?: BigDecimal.ZERO) }
@@ -330,15 +335,20 @@ object HoldingGroups {
         "t212" -> "t212:" + (r.accountKind ?: "invest").lowercase().ifEmpty { "invest" } to GroupKind.T212
         "snaptrade" -> "st:" + ((r.snaptradeAccountId ?: "").ifEmpty { r.brokerLabel ?: "" }) to GroupKind.SNAPTRADE
         "csv" -> "csv:" + HoldingsLogic.csvAccountRefFromRow(r) to GroupKind.CSV
+        "lightyear" -> "ly:" + lightyearRef(r) to GroupKind.LIGHTYEAR
         "monzo" -> "monzo" to GroupKind.MONZO
         "manual" -> { val k = HoldingsLogic.manualGroupKey(r); k to HoldingsLogic.manualKind(k) }
         else -> "other:${r.source}:${r.brokerLabel}" to GroupKind.OTHER
     }
 
+    /** One Lightyear group per account; falls back to the label for a row without a ref. */
+    private fun lightyearRef(r: HoldingRow) = (r.brokerAccountRef ?: "").trim().lowercase().ifEmpty { "label:" + (r.brokerLabel ?: "").trim().lowercase() }
+
     private fun accountRefFor(kind: GroupKind, head: HoldingRow): String? = when (kind) {
         GroupKind.T212 -> "t212:" + (head.accountKind ?: "invest").lowercase().ifEmpty { "invest" }
         GroupKind.SNAPTRADE -> head.snaptradeAccountId?.takeIf { it.isNotBlank() }?.let { "snaptrade:${it.trim().lowercase()}" }
         GroupKind.CSV -> HoldingsLogic.csvAccountRefFromRow(head)
+        GroupKind.LIGHTYEAR -> head.brokerAccountRef?.trim()?.lowercase()?.takeIf { it.startsWith("lightyear:") }
         else -> null
     }
 
@@ -350,8 +360,8 @@ object HoldingGroups {
     }
 
     private fun orderOf(g: HoldingGroup): Int = when (g.kind) {
-        GroupKind.T212 -> 0; GroupKind.SNAPTRADE -> 1; GroupKind.CSV -> 2; GroupKind.MONZO -> 3
-        GroupKind.MANUAL_LISTED -> 4; GroupKind.MANUAL_PROPERTY -> 5; GroupKind.MANUAL_CASH -> 6; GroupKind.MANUAL_OTHER -> 7; GroupKind.OTHER -> 8
+        GroupKind.T212 -> 0; GroupKind.SNAPTRADE -> 1; GroupKind.CSV -> 2; GroupKind.LIGHTYEAR -> 3; GroupKind.MONZO -> 4
+        GroupKind.MANUAL_LISTED -> 5; GroupKind.MANUAL_PROPERTY -> 6; GroupKind.MANUAL_CASH -> 7; GroupKind.MANUAL_OTHER -> 8; GroupKind.OTHER -> 9
     }
 
     private fun t212Rank(g: HoldingGroup) = when (g.accountRef?.removePrefix("t212:")) { "invest" -> 0; "isa" -> 1; "sipp" -> 2; else -> 3 }
@@ -389,7 +399,7 @@ object HoldingGroups {
 
         // In Closed mode the open rows are gone, so the "already shown on an open line" suppression must see none of them.
         val bucketRowsForClosedFilter = rows.filter { exposure != ExposureFilter.Closed }
-        val closedAll = lines.filter { it.exposure == "closed_history" && it.source in setOf("t212", "snaptrade", "csv") }
+        val closedAll = lines.filter { it.exposure == "closed_history" && it.source in setOf("t212", "snaptrade", "csv", "lightyear") }
         val showClosed = exposure == ExposureFilter.All || exposure == ExposureFilter.Closed
 
         val result = mutableListOf<HoldingGroup>()
@@ -413,10 +423,10 @@ object HoldingGroups {
             for (ref in closedRefs) {
                 val closed = closedFor(ref, closedAll, bucketRowsForClosedFilter, q, stLabels)
                 if (closed.isEmpty()) continue
-                val kind = when { ref.startsWith("t212:") -> GroupKind.T212; ref.startsWith("snaptrade:") -> GroupKind.SNAPTRADE; else -> GroupKind.CSV }
+                val kind = when { ref.startsWith("t212:") -> GroupKind.T212; ref.startsWith("snaptrade:") -> GroupKind.SNAPTRADE; ref.startsWith("lightyear:") -> GroupKind.LIGHTYEAR; else -> GroupKind.CSV }
                 if (q.isNotEmpty() && result.isNotEmpty() && closed.isEmpty()) continue
                 result += HoldingGroup(
-                    key = "closed:$ref", name = HoldingsLogic.formatRollupAccountLabel(ref, stLabels), rows = emptyList(), kind = kind,
+                    key = "closed:$ref", name = accounts[ref]?.displayLabel?.takeIf { kind == GroupKind.LIGHTYEAR && it.isNotBlank() } ?: HoldingsLogic.formatRollupAccountLabel(ref, stLabels), rows = emptyList(), kind = kind,
                     accountRef = ref, account = accounts[ref], closed = closed,
                 )
             }
@@ -478,7 +488,7 @@ data class AccountTotals(
 )
 
 object AccountSummaries {
-    private val SOURCE_ORDER = listOf("csv", "monzo", "snaptrade", "t212")
+    private val SOURCE_ORDER = listOf("csv", "monzo", "snaptrade", "t212", "lightyear")
 
     /**
      * Rollup accounts ordered csv, monzo, snaptrade, t212 like the web table. The server already sends one Monzo

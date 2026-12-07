@@ -111,4 +111,11 @@ class ContractFixturesTest {
             else -> Unit
         }
     }
+
+    @Test fun lightyearFixturesDecodeWithTheRealJsonConfig() {
+        val dir = File(checkNotNull(javaClass.classLoader.getResource("fixtures")).toURI())
+        AppJson.decodeFromString(LightyearStatus.serializer(), File(dir, "lightyear_status.json").readText())
+        AppJson.decodeFromString(LightyearSyncResult.serializer(), File(dir, "lightyear_sync.json").readText())
+        assertEquals(3, AppJson.decodeFromString(Rollups.serializer(), File(dir, "lightyear_rollups.json").readText()).accounts.size)
+    }
 }

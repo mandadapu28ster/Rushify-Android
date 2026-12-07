@@ -65,7 +65,7 @@ class Phase6SyncTabUiTest {
 
     @Test fun thereIsNoSyncHistoryOnTheTab() {
         syncTab()
-        waitText("Manual syncs are limited to 3 per rolling 24 hours for Trading 212 and for SnapTrade. Monzo has no daily limit.")
+        waitText("Manual syncs are limited to 3 per rolling 24 hours for Trading 212, SnapTrade and Lightyear. Monzo has no daily limit.")
         Thread.sleep(500)
         assert(!has("History") && !has("No syncs yet.") && !has("(scheduled)", sub = true) && !has("(manual)", sub = true))
     }

@@ -64,6 +64,15 @@ class ModelsTest {
         assertEquals(1, m.skippedCount); assertEquals("connected", m.status)
     }
 
+    @Test fun lightyearStatusAndSyncParse() {
+        val st = parse(LightyearStatus.serializer(), "lightyear_status.json")
+        assertEquals("connected", st.status); assertEquals(2, st.manualSync!!.remaining); assertEquals(7, st.holdingsCount)
+        val r = parse(LightyearSyncResult.serializer(), "lightyear_sync.json")
+        assertEquals(7, r.sync!!.holdings); assertEquals(3, r.sync!!.dividends); assertEquals(1, r.manualSync!!.remaining)
+        val rows = parse(Dashboard.serializer(), "lightyear_dashboard.json").rows.filter { it.source == "lightyear" }
+        assertEquals("lightyear:ABC-ISA", rows[0].brokerAccountRef); assertEquals("isa", rows[0].accountKind); assertEquals("cash", rows[1].assetKind)
+    }
+
     @Test fun corporateActionDetailsAreFreeForm() {
         val list = AppJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(CorporateAction.serializer()), fixture("corporate.json"))
         assertEquals("stock_split", list[0].actionType); assertEquals(4, list[0].details.size); assertEquals(0, list[1].details.size)

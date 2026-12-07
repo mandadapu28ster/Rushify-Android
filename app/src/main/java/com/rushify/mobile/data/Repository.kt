@@ -109,6 +109,16 @@ class RushifyRepository(
     suspend fun monzoCached() = cached("monzo", MonzoStatus.serializer())
     suspend fun monzo() = refresh("monzo", MonzoStatus.serializer()) { api.monzoStatus() }
 
+    suspend fun lightyearCached() = cached("lightyear", LightyearStatus.serializer())
+    suspend fun lightyear() = refresh("lightyear", LightyearStatus.serializer()) { api.lightyearStatus() }
+
+    /** Manual Lightyear sync (max 3 per rolling 24 h on the server). 2xx with an empty body still counts as success. */
+    suspend fun lightyearSyncNow(): LightyearSyncResult? = call {
+        val r = api.lightyearSync()
+        if (!r.isSuccessful) throw retrofit2.HttpException(r)
+        r.body()
+    }
+
     suspend fun corporateCached() = cached("corporate", corporateSer)
     suspend fun corporate() = refresh("corporate", corporateSer) { api.corporateActions() }
     suspend fun manualHoldings() = call(retries = READ_RETRIES) { api.manualHoldings() }

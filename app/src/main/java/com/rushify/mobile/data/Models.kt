@@ -499,6 +499,50 @@ data class MonzoStatus(
     @SerialName("balance_rows") val balanceRows: Int = 0,
 )
 
+/** GET /lightyear/status. Read-only broker: linking happens on the web, so there is no "configured" flag, only connected/needs_reconnect. */
+@Serializable
+data class LightyearManualSync(
+    @SerialName("max_per_24h") val maxPer24h: Int = 3,
+    @SerialName("used_in_window") val usedInWindow: Int = 0,
+    val remaining: Int = 3,
+)
+
+@Serializable
+data class LightyearStatus(
+    val connected: Boolean = false,
+    val status: String? = null,
+    @SerialName("last_error") val lastError: String? = null,
+    @SerialName("last_synced_at") val lastSyncedAt: String? = null,
+    @SerialName("holdings_count") val holdingsCount: Int = 0,
+    @SerialName("balance_rows") val balanceRows: Int = 0,
+    @SerialName("manual_sync") val manualSync: LightyearManualSync? = null,
+)
+
+/** What a Lightyear sync wrote. Fills, dividends and interest are optional in the server payload. */
+@Serializable
+data class LightyearSyncCounts(
+    val accounts: Int = 0,
+    val holdings: Int = 0,
+    val balances: Int = 0,
+    val fills: Int? = null,
+    val dividends: Int? = null,
+    val interest: Int? = null,
+    val errors: List<String>? = null,
+)
+
+/** POST /lightyear/sync: the status payload plus `sync`. */
+@Serializable
+data class LightyearSyncResult(
+    val connected: Boolean = false,
+    val status: String? = null,
+    @SerialName("last_error") val lastError: String? = null,
+    @SerialName("last_synced_at") val lastSyncedAt: String? = null,
+    @SerialName("holdings_count") val holdingsCount: Int = 0,
+    @SerialName("balance_rows") val balanceRows: Int = 0,
+    @SerialName("manual_sync") val manualSync: LightyearManualSync? = null,
+    val sync: LightyearSyncCounts? = null,
+)
+
 @Serializable
 data class CorporateAction(
     val id: Int = 0,

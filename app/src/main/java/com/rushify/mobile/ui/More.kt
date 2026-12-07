@@ -70,11 +70,11 @@ fun MoreScreen(
         }
         RCard {
             MenuRow("Holdings", "Positions by account, lots, sectors", Dest.Holdings, onOpen, RTint.Holdings, Icons.Filled.List)
-            MenuRow("Sync", "Trading 212, SnapTrade and Monzo", Dest.Sync, onOpen, RTint.Sync, Icons.Filled.Refresh)
+            MenuRow("Sync", "Trading 212, SnapTrade, Lightyear and Monzo", Dest.Sync, onOpen, RTint.Sync, Icons.Filled.Refresh)
             MenuRow("AI assistant", "Ask about your portfolio", Dest.Ai, onOpen, RTint.Ai, RIcons.Sparkles)
             MenuRow("Performance & income", "Growth, benchmarks, dividends", Dest.Performance, onOpen, RTint.Performance, RIcons.TrendingUp)
             MenuRow("Corporate actions", "Splits, mergers, symbols to confirm", Dest.Corporate, onOpen, RTint.Corporate, RIcons.Bank, badge = attention)
-            MenuRow("Connections & keys", "Trading 212, SnapTrade, Monzo and AI status", Dest.Connections, onOpen, RTint.Connections, RIcons.Link)
+            MenuRow("Connections & keys", "Trading 212, SnapTrade, Lightyear, Monzo and AI status", Dest.Connections, onOpen, RTint.Connections, RIcons.Link)
             MenuRow("Add holding", "Stock or ETF lot, property, cash savings, other asset", Dest.AddManual, onOpen, RTint.AddHolding, Icons.Filled.AddCircle)
             MenuRow("Change password", "Sign in again with a new password", Dest.Password, onOpen, RTint.Password, RIcons.Key)
         }

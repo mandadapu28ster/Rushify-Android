@@ -35,7 +35,7 @@ single control of those older classes, so rows marked "by class" mean "covered b
 | Settings form prefill, save body (id + fields), Cancel, back chevron, Remove in form | settingsOpensTheForm..., savingAnEditSends..., cancelAndTheBackChevron..., removeFromInsideTheForm... |
 | Add form defaults, validation (postcode, all limits), lookup (bad, ok, 429, 422, empty), address and UPRN pickers, auto-fill, type chips, interest-only switch, save (no id, switches to new home), server refusal keeps input | addFormStartsWith..., emptyPostcode..., everyServerLimit..., lookup* tests, soldRecordOffersAutoFill..., addressWithoutASoldRecord..., propertyTypeChips..., addingAHomePosts..., serverRefusalOnSave..., interestOnlySwitch... |
 
-## App shell and navigation: `AppNavigationUiTest` (24 tests, real MainActivity/AppRoot)
+## App shell and navigation: `AppNavigationUiTest` (28 tests, real MainActivity/AppRoot)
 
 Server version footer (`server_version_footer`: "Server v0.4.3" from /api/health, and "Server version unavailable" when health fails); Connect screen, plain-http confirm and its Cancel, sign-in button enablement, sign in, sign out, Change server; bottom tabs Home/Pulse/More; every More entry
 (Holdings, Sync, AI, Performance, Corporate, Connections, Add holding, Change password, Property) opens and its back returns; system back; leaving a sub screen via tab;
@@ -51,6 +51,22 @@ The app version and the server version are separate, labelled lines.
 | Login: untested-major warning kept | loginStillWarnsAboutAnUntestedMajor |
 | More footer: `version_footer` (app, "Rushify for Android x (code)") and `server_version_footer` on separate lines; default "unavailable" | moreFooterShowsTheAppLineAndTheServerLineOnSeparateLines, moreFooterDefaultsToUnavailableWithoutCrashing |
 | More footer through the real app (health fetched once per session scope; failure does not block) | AppNavigationUiTest.moreFooterShowsTheServerVersion..., moreFooterSaysUnavailableWhenHealthFails |
+
+## Signed-in devices: `DevicesUiTest` (9 tests)
+
+| Control | Test(s) |
+|---|---|
+| More row `menu_Devices` opens the screen | moreListsSignedInDevicesAndOpensIt; AppNavigationUiTest.devicesEntryOpensTheListAndBackReturnsToMore |
+| List, "This device" marker (`device_current_<id>`) only on the current one, dates, Sign out / Revoke labels | listShowsEveryDeviceAndMarksOnlyThisOne |
+| Loading, empty, error + Try again | loadingThenContent, emptyListExplainsItself, loadErrorOffersTryAgain |
+| Revoke another device: confirm dialog, Cancel sends nothing, OK deletes and refreshes | revokeOtherDeviceCancelThenConfirm |
+| Revoking this device warns, then signs out locally (no extra logout call) | revokingThisDeviceWarnsThenSignsOut |
+| 404 and 500 on revoke shown | unknownDeviceAndServerErrorsAreShown |
+| Back chevron | backChevronCallsOnBack |
+
+Session renewal through the real app (`AppNavigationUiTest`): anExpiringAccessTokenIsRefreshedWhenTheAppOpensAndTheNewTokenIsKept, aFreshAccessTokenIsNotRefreshedOnOpen,
+signOutRevokesTheDeviceOnTheServerAndReturnsToSignIn, and the login request carrying client=mobile/platform/device_name (connectThenSignIn...). The refresh logic itself
+(threshold, 401 retry, single-flight, rotation, sign-out rules, worker decisions, legacy sessions, no token logging) is covered by JVM tests `TokenRefresherTest`, `DevicesTest`, `AuthViewModelTest`.
 
 ## Older screens (by class)
 
@@ -71,6 +87,7 @@ The app version and the server version are separate, labelled lines.
 ## NOT covered / not verified
 
 - No new dedicated gap-filling file was written: I did not audit and add tests for every control of the older screens (e.g. Lightyear card states, every Pulse watchlist control, every add_kind_* chip) beyond what the classes above already contain.
+- Refresh tokens: not exercised against the real backend (mock server only); WorkManager actually firing the weekly job on a device is not verified (only the scheduling decision and the worker body are tested); Keystore-backed storage is the existing EncryptedSharedPreferences, not asserted on a real keystore by a test.
 - Biometric prompt, system notification permission sheet (granted via UiAutomation in navigation tests) and real OS back-gesture animation are not exercised.
 - Real server responses and external UK APIs (Land Registry, HPI, Chimnie) are not hit by the instrumented tests; that flow was checked manually on the emulator against the local server only.
 - Chart x-axis label crowding in the Historical view is cosmetic and untested.

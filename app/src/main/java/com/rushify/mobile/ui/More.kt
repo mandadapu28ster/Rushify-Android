@@ -79,6 +79,7 @@ fun MoreScreen(
             MenuRow("Corporate actions", "Splits, mergers, symbols to confirm", Dest.Corporate, onOpen, RTint.Corporate, RIcons.Bank, badge = attention)
             MenuRow("Connections & keys", "Trading 212, SnapTrade, Lightyear, Monzo and AI status", Dest.Connections, onOpen, RTint.Connections, RIcons.Link)
             MenuRow("Add holding", "Stock or ETF lot, property, cash savings, other asset", Dest.AddManual, onOpen, RTint.AddHolding, Icons.Filled.AddCircle)
+            MenuRow("Signed-in devices", "See and revoke the phones signed in to your account", Dest.Devices, onOpen, RTint.Connections, RIcons.Link)
             MenuRow("Change password", "Sign in again with a new password", Dest.Password, onOpen, RTint.Password, RIcons.Key)
         }
         RCard {
@@ -119,7 +120,7 @@ fun MoreScreen(
     }
 }
 
-enum class Dest { Holdings, Sync, Performance, Corporate, Ai, Connections, AddManual, Password, Property }
+enum class Dest { Holdings, Sync, Performance, Corporate, Ai, Connections, AddManual, Password, Property, Devices }
 
 @Composable
 private fun HairlineDivider() { Box(Modifier.fillMaxWidth().height(1.dp).background(RColors.Hairline)) }

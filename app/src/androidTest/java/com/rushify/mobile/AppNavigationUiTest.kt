@@ -120,6 +120,7 @@ class AppNavigationUiTest {
         click("sign_in")
         waitTag("tab_Home"); waitTag("home_title")
         assertEquals(1, env.count("POST", "/api/auth/login"))
+        assertTrue(env.written.first { it.startsWith("POST /api/auth/login") }.let { it.contains("\"client\":\"mobile\"") && it.contains("\"platform\":\"android\"") && it.contains("\"device_name\":") })
         openMore(); click("logout")
         waitTag("username"); assertFalse(tagged("tab_Home"))
     }
@@ -243,5 +244,36 @@ class AppNavigationUiTest {
         signIn(false); launch(); openMore()
         rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("server_version_footer").assertTextEquals("Server version unavailable") }.isSuccess }
         waitTag("menu_Holdings")
+    }
+
+    @Test fun devicesEntryOpensTheListAndBackReturnsToMore() {
+        env.route("GET", "/api/auth/devices") { env.ok("""{"devices":[{"id":"fam-a","device_name":"Google Pixel 10","platform":"android","current":true}]}""") }
+        signIn(false); launch(); assertOpensAndBacks(Dest.Devices) { waitTag("devices_screen"); waitTag("device_current_fam-a") }
+    }
+
+    @Test fun anExpiringAccessTokenIsRefreshedWhenTheAppOpensAndTheNewTokenIsKept() {
+        env.route("POST", "/api/auth/refresh") { env.ok("""{"access_token":"acc-new","token_type":"bearer","expires_in":3600,"refresh_token":"rfr_new","refresh_expires_at":"2027-01-01T00:00:00Z","session_expires_at":"2027-12-01T00:00:00Z"}""") }
+        container.session.setServer(env.baseUrl)
+        container.session.saveLogin("acc-old", Me(id = 7, username = "TestUser", role = "user"), com.rushify.mobile.data.TokenResponse("acc-old", expiresIn = 3600, refreshToken = "rfr_old"), nowMs = System.currentTimeMillis() - 3_540_000)   // 60 s left of an hour: inside the 2 min leeway
+        launch(); waitTag("home_title")
+        rule.waitUntil(10_000) { container.session.current.refreshToken == "rfr_new" }
+        assertEquals("acc-new", container.session.current.token); assertEquals(1, env.count("POST", "/api/auth/refresh"))
+        assertTrue(env.written.first { it.startsWith("POST /api/auth/refresh") }.contains("rfr_old"))
+    }
+
+    @Test fun aFreshAccessTokenIsNotRefreshedOnOpen() {
+        container.session.setServer(env.baseUrl)
+        container.session.saveLogin("acc", Me(id = 7, username = "TestUser", role = "user"), com.rushify.mobile.data.TokenResponse("acc", expiresIn = 3600, refreshToken = "rfr_old"))
+        launch(); waitTag("home_title"); Thread.sleep(500)
+        assertEquals(0, env.count("POST", "/api/auth/refresh")); assertEquals("rfr_old", container.session.current.refreshToken)
+    }
+
+    @Test fun signOutRevokesTheDeviceOnTheServerAndReturnsToSignIn() {
+        env.route("POST", "/api/auth/logout") { env.ok("""{"ok":true}""") }
+        container.session.setServer(env.baseUrl)
+        container.session.saveLogin("acc", Me(id = 7, username = "TestUser", role = "user"), com.rushify.mobile.data.TokenResponse("acc", expiresIn = 3600, refreshToken = "rfr_out"))
+        launch(); openMore(); click("logout"); waitTag("username")
+        assertEquals(1, env.count("POST", "/api/auth/logout")); assertTrue(env.written.first { it.startsWith("POST /api/auth/logout") }.contains("rfr_out"))
+        assertEquals(null, container.session.current.refreshToken)
     }
 }

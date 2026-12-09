@@ -81,6 +81,7 @@ private fun factory(c: AppContainer) = object : ViewModelProvider.Factory {
         AiViewModel::class.java -> AiViewModel(c.repo)
         ManualViewModel::class.java -> ManualViewModel(c.repo)
         PropertyViewModel::class.java -> PropertyViewModel(c.repo)
+        DevicesViewModel::class.java -> DevicesViewModel(c.repo)
         else -> error("Unknown ViewModel $modelClass")
     } as T
 }
@@ -121,9 +122,9 @@ fun AppRoot(container: AppContainer, activity: FragmentActivity) {
                 Lifecycle.Event.ON_START -> {
                     if (LockRules.shouldLock(bio, session.current.loggedIn, locked, backgroundedAt[0], android.os.SystemClock.elapsedRealtime(), lockTimeout)) locked = true
                     backgroundedAt[0] = 0L
-                }
                     // Foreground / cold start: renew the session now if the access token is expired or about to be.
                     scope.launch { container.refresher.refreshIfNeeded() }
+                }
                 else -> {}
             }
         }
@@ -191,6 +192,7 @@ private fun MainScaffold(
     val ai: AiViewModel = viewModel(key = "$scopeKey/ai", factory = f)
     val manual: ManualViewModel = viewModel(key = "$scopeKey/manual", factory = f)
     val property: PropertyViewModel = viewModel(key = "$scopeKey/property", factory = f)
+    val devices: DevicesViewModel = viewModel(key = "$scopeKey/devices", factory = f)
     // After a write: everything computed from holdings is stale (the server has already dropped its own caches).
     val onWritten = { dashboard.refresh(); rollups.refresh(); wealth.refresh(); growth.refresh(); equity.refresh() }
     var dest by rememberSaveable { mutableStateOf<String?>(null) }
@@ -200,11 +202,11 @@ private fun MainScaffold(
     LaunchedEffect(Unit) { corporate.load() }
     // Like the web: when the app opens, refresh Monzo if the server says its last sync is older than 6 hours.
     // The beta flag can change on the server after sign-in (an admin switches it on or off): re-read it when the app opens.
-    LaunchedEffect(scopeKey) { try { container.session.setPropertyBeta(container.repo.call { container.repo.api.me() }.propertyBetaEnabled) } catch (_: ApiError) {} }
-    LaunchedEffect(scopeKey) { if (container.repo.monzoRefreshIfStale()) { dashboard.refresh(); rollups.refresh(); monzo.refresh() } }
     var serverHealth by remember(scopeKey) { mutableStateOf<com.rushify.mobile.data.Health?>(null) }
     var healthChecked by remember(scopeKey) { mutableStateOf(false) }
     LaunchedEffect(scopeKey) { try { serverHealth = container.repo.call { container.repo.api.health() } } catch (_: ApiError) {} finally { healthChecked = true } }
+    LaunchedEffect(scopeKey) { try { container.session.setPropertyBeta(container.repo.call { container.repo.api.me() }.propertyBetaEnabled) } catch (_: ApiError) {} }
+    LaunchedEffect(scopeKey) { if (container.repo.monzoRefreshIfStale()) { dashboard.refresh(); rollups.refresh(); monzo.refresh() } }
     val passwordUi by password.ui.collectAsState()
     LaunchedEffect(passwordUi.done) { if (passwordUi.done) { kotlinx.coroutines.delay(1_200); password.finish() } }
     val attention = pending(corporateState.data?.value ?: emptyList()).size + (dashState.data?.value?.tickerMapAttentionCount ?: 0)
@@ -236,6 +238,7 @@ private fun MainScaffold(
                     Dest.Connections -> ConnectionsScreen(connections) { dest = null }
                     Dest.AddManual -> AddManualScreen(manual, onBack = { dest = null }, onChanged = onWritten)
                     Dest.Password -> ChangePasswordScreen(password) { dest = null }
+                    Dest.Devices -> DevicesScreen(devices) { dest = null }
                     Dest.Property -> PropertyScreen(property, onBack = { dest = null }, onDashboardSynced = onWritten)
                 } else when (Tab.entries[tab]) {
                     Tab.Home -> HomeScreen(dashboard, onToggleHide = { onHide(!hide) }, onOpen = open, isAdmin = isAdmin, wealth = wealth)

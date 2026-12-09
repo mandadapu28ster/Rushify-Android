@@ -171,7 +171,12 @@ class AppNavigationUiTest {
 
     @Test fun systemBackFromASubScreenReturnsToMore() {
         signIn(false); launch(); openMore(); click("menu_Connections"); waitTag("conn_t212")
-        Espresso.pressBack(); waitTag("menu_Holdings")
+        // Same path as the system back button/gesture, without Espresso's window-focus wait (flaky on emulators).
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        // The Connections screen must be gone and More showing again (without a handler the app just goes to the
+        // background with the sub screen still open).
+        rule.waitUntil(5_000) { !tagged("conn_t212") }
+        waitTag("menu_Holdings")
     }
 
     @Test fun tappingTheHomeTabWhileOnASubScreenLeavesIt() {

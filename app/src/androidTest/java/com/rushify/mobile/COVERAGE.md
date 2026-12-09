@@ -3,37 +3,48 @@
 All tests here run on an emulator against an in-process MockWebServer (`DeviceEnv`). No live Rushify server and no external UK API is contacted.
 Run: `./gradlew :app:connectedDebugAndroidTest --offline` (or `scripts/emu.sh test-device`).
 
+## Fast path
+
+- All of it, in parallel on N emulators: `scripts/test-ui-sharded.sh -n 3` (builds, starts missing emulators as throw-away clones of `Pixel_API35`, installs the APKs once per emulator,
+  runs `am instrument -e numShards N -e shardIndex i`, merges one pass/fail summary, exits non-zero on any failure, shuts down only the emulators it started). `--no-build` reuses the APKs, `--keep` leaves its emulators up.
+- One class: `scripts/test-ui-sharded.sh -n 1 -c PropertyUiTest`, or `./gradlew :app:connectedDebugAndroidTest --offline -Pandroid.testInstrumentationRunnerArguments.class=com.rushify.mobile.PropertyUiTest`
+  (add `#methodName` for a single test).
+- Set window, transition and animator scale to 0 on a hand-started emulator (`adb shell settings put global window_animation_scale 0`, likewise `transition_animation_scale`, `animator_duration_scale`); the sharded script does it itself.
+- `DeviceEnv.close()` waits for requests to go quiet before closing the in-memory DB (so view models cannot crash the instrumentation); the wait is adaptive (about 0.3 s, 3 s cap).
+- Several tests in `PropertyUiTest` and `Phase8DesignUiTest` are merged "sectioned" tests: independent checks on one screen state, each wrapped in `section("<control or panel>") { ... }` so a failure message names the control.
+  Every assertion of the former separate tests is kept; the Property table below lists the merged names.
+
 Honesty note: Property and app navigation are mapped control by control. Older screens are mapped per test class (by screen and behaviour); I did not re-audit every
 single control of those older classes, so rows marked "by class" mean "covered by the named class's tests", not "every control verified".
 
-## Property (Beta): `PropertyUiTest` (57 tests)
+## Property (Beta): `PropertyUiTest` (33 tests; was 57 before same-state tests were merged, no assertion dropped)
 
 | Screen / control | Test(s) |
 |---|---|
-| More row shown only when flag true, green Beta badge (`menu_Property`, `beta_badge`) | propertyRowAndGreenBetaBadgeAreShownWhenTheServerFlagIsTrue |
+| More row shown only when flag true, green Beta badge (`menu_Property`, `beta_badge`) | propertyRowShowsWithGreenBetaBadgeOpensThePropertyAndFollowsTheSessionGate (sections: row and beta badge) |
 | Row hidden when flag false; admin role alone does not show it | propertyRowIsHiddenWhenTheServerFlagIsFalse, adminLabelAloneDoesNotShowPropertyUnlessTheServerSaysSo |
-| Row opens Property; gate follows session live | tappingThePropertyRowOpensTheProperty, gateFollowsTheSessionWhileTheScreenIsOpen |
+| Row opens Property; gate follows session live | propertyRowShowsWithGreenBetaBadgeOpensThePropertyAndFollowsTheSessionGate (sections: tapping the row, gate follows the session) |
 | Loading state | loadingStateShowsAMessageThenTheContent |
 | 403 not-enabled state (no data, no calls) | forbidden403ShowsTheNotEnabledMessageAndNoData |
 | 500 error + Try again | serverErrorShowsTryAgainAndRetryLoads |
 | Empty state + Add Your Home | emptyStateExplainsAndOffersAddYourHome |
-| Header, Beta badge, location subtitle | headerShowsTitleBetaBadgeAndTheActiveHomeLocation |
-| Four stat cards, UPRN banner, HPI month, UPRN not set | overviewShowsTheFourStatCardsWithTheServersNumbers, addressBannerShowsUprnAndHpiMonth, uprnNotSetIsExplained |
-| Sold record banner / absent; Sales history button, dialog, Close | landRegistrySoldRecordShows..., noSoldRecordMeansNoBanner..., salesHistoryButtonOpensTheDialog... |
-| Milestones achieved / not yet / next target | milestonesListEveryThreshold... |
-| Attribution (four parts) | attributionShowsAllFourPartsWithShares |
+| Header, Beta badge, location subtitle | loadedOverviewShowsHeaderBannerStats... (section: header) |
+| Four stat cards, UPRN banner, HPI month, UPRN not set | loadedOverviewShowsHeaderBannerStats... (sections: address banner, four stat cards), uprnNotSetIsExplained |
+| Sold record banner / absent; Sales history button, dialog, Close | loadedOverviewShowsHeaderBannerStats... (sections: sold record banner, sales history), noSoldRecordMeansNoBanner... |
+| Milestones achieved / not yet / next target | loadedOverviewShowsHeaderBannerStats... (section: milestones) |
+| Attribution (four parts) | loadedOverviewShowsHeaderBannerStats... (section: attribution) |
 | Hide-balances masking, chart hidden | hideBalancesMasksAmountsAndHidesTheChart |
-| View segments Historical / Projection / Overpayment | viewSelectorSwitchesBetween... |
-| Chart tap moves readout | tappingTheChartMovesTheReadout |
-| Overpayment presets 50/100/200/500, free input, zero, seeded from home | overpaymentPresetsAndTheAmountFieldDriveTheResults, contractOverpaymentLoadedFromTheHomeSeedsTheCalculator |
-| Home switcher chips (sets active + recalculates), Add Home (n/3) | homeChipsAreListed..., addHomeChipShowsTheCountAndOpensTheForm |
-| Portfolio toggle, totals, per-home rows, tap to switch | portfolioViewToggle..., tappingAHomeInThePortfolioSwitchesToIt |
+| View segments Historical / Projection / Overpayment | chartTapMovesTheReadoutViewSelectorSwitchesViewsAndOverpaymentPresetsDriveTheResults (section: view selector) |
+| Chart tap moves readout | same test (section: tapping the chart) |
+| Overpayment presets 50/100/200/500, free input, zero, seeded from home | same test (section: overpayment presets), contractOverpaymentLoadedFromTheHomeSeedsTheCalculator |
+| Home switcher chips (sets active + recalculates), Add Home (n/3) | homeChipsAreListed..., loadedOverviewShowsHeaderBannerStats... (section: Add Home chip) |
+| Portfolio toggle, totals, per-home rows, tap to switch | loadedOverviewShowsHeaderBannerStats... (section: portfolio toggle), tappingAHomeInThePortfolioSwitchesToIt |
 | 3-property cap (note, no form) | atThreeHomesAddIsRefusedWithTheCapMessageAndNoForm |
-| Sync to Dashboard success / failure / notifies dashboard | syncToDashboardPosts..., syncToDashboardFailureIsShown |
+| Sync to Dashboard success / failure / notifies dashboard | syncToDashboardPostsShowsTheServerMessageNotifiesTheDashboardAndShowsAFailure (sections: success, failure) |
 | Sync Live Data; refresh failure keeps data | syncLiveDataRecalculatesTheActiveHome, refreshFailureKeepsTheLastData... |
 | Remove: dialog cancel / confirm, last home to empty state | removeAsksFirstCancel..., removingTheLastHomeLeavesTheEmptyState |
-| Settings form prefill, save body (id + fields), Cancel, back chevron, Remove in form | settingsOpensTheForm..., savingAnEditSends..., cancelAndTheBackChevron..., removeFromInsideTheForm... |
-| Add form defaults, validation (postcode, all limits), lookup (bad, ok, 429, 422, empty), address chooser (filter `pf_filter`, first 6 matches `pf_addr_<i>`, "Showing 6 of N" hint, "No address matches"), selected-home card (`pf_selected`, `pf_change_address`), UPRN-only list, auto-fill block (`pf_staged`), type chips, interest-only switch, save (no id, switches to new home), server refusal keeps input | addFormStartsWith..., emptyPostcode..., everyServerLimit..., lookup* tests, lookupShowsAFilterAndTheAddresses..., changeAddressReopensTheList..., filterNarrowsTheList..., filterWithNoMatch..., moreThanSixAddresses..., uprnOnlyLookup..., typingInTheAddressFieldAfterPicking..., soldRecordOffersAutoFill..., addressWithoutASoldRecord..., propertyTypeChips..., addingAHomePosts..., serverRefusalOnSave..., interestOnlySwitch... |
+| Settings form prefill, save body (id + fields), Cancel, back chevron, Remove in form | settingsFormPrefillsCancelsBacksOutSavesTheEditAndRemovesFromInside (sections: prefill, Cancel, back chevron, save edit, Remove in form) |
+| Add form defaults, validation (postcode, all limits), lookup (bad, ok, 429, 422, empty), address chooser (filter `pf_filter`, first 6 matches `pf_addr_<i>`, "Showing 6 of N" hint, "No address matches"), selected-home card (`pf_selected`, `pf_change_address`), UPRN-only list, auto-fill block (`pf_staged`), type chips, interest-only switch, save (no id, switches to new home), server refusal keeps input | addFormHasDefaultsRefusesEmptyPostcodeAndEveryLimitLocally... (defaults, empty postcode, every limit, bad lookup postcode), lookupChooserListsFiltersKeepsOriginalPosition... (list, no-match filter, token filter, change address, pick collapses, re-pick), addressWithoutASoldRecordHasNoAutoFill... (no sold record, auto-fill, typed address keeps card), lookupRateLimit429..., lookupWithNoAddresses..., moreThanSixAddresses..., uprnOnlyLookup..., propertyTypeChips..., addingAHomePosts..., serverRefusalOnSave..., interestOnlySwitch... |
 
 ## App shell and navigation: `AppNavigationUiTest` (28 tests, real MainActivity/AppRoot)
 
@@ -80,7 +91,7 @@ signOutRevokesTheDeviceOnTheServerAndReturnsToSignIn, and the login request carr
 | Holding write forms (edit, sell, remove, sector, add manual kinds) | Phase5UiTest |
 | Sync tab Monzo card | Phase6SyncTabUiTest |
 | Navigation tidy-up | Phase7NavigationUiTest |
-| Components, More design, lock screen, detail sheet | Phase8DesignUiTest |
+| Components, More design, lock screen, detail sheet (More privacy card, toggles, lock timeout, destinations and footer are one sectioned test, `morePrivacyCardTogglesLockTimeoutDestinationsAndFooter`) | Phase8DesignUiTest |
 | Corporate actions, AI assistant | NewScreensUiTest |
 | Room cache | CacheDbTest |
 

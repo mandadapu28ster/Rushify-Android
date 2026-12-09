@@ -17,7 +17,7 @@ Run: `./gradlew :app:connectedDebugAndroidTest --offline` (or `scripts/emu.sh te
 Honesty note: Property and app navigation are mapped control by control. Older screens are mapped per test class (by screen and behaviour); I did not re-audit every
 single control of those older classes, so rows marked "by class" mean "covered by the named class's tests", not "every control verified".
 
-## Property (Beta): `PropertyUiTest` (33 tests; was 57 before same-state tests were merged, no assertion dropped)
+## Property (Beta): `PropertyUiTest` (41 tests; was 57 before same-state tests were merged, no assertion dropped; 8 added for the own valuation)
 
 | Screen / control | Test(s) |
 |---|---|
@@ -45,12 +45,32 @@ single control of those older classes, so rows marked "by class" mean "covered b
 | Remove: dialog cancel / confirm, last home to empty state | removeAsksFirstCancel..., removingTheLastHomeLeavesTheEmptyState |
 | Settings form prefill, save body (id + fields), Cancel, back chevron, Remove in form | settingsFormPrefillsCancelsBacksOutSavesTheEditAndRemovesFromInside (sections: prefill, Cancel, back chevron, save edit, Remove in form) |
 | Add form defaults, validation (postcode, all limits), lookup (bad, ok, 429, 422, empty), address chooser (filter `pf_filter`, first 6 matches `pf_addr_<i>`, "Showing 6 of N" hint, "No address matches"), selected-home card (`pf_selected`, `pf_change_address`), UPRN-only list, auto-fill block (`pf_staged`), type chips, interest-only switch, save (no id, switches to new home), server refusal keeps input | addFormHasDefaultsRefusesEmptyPostcodeAndEveryLimitLocally... (defaults, empty postcode, every limit, bad lookup postcode), lookupChooserListsFiltersKeepsOriginalPosition... (list, no-match filter, token filter, change address, pick collapses, re-pick), addressWithoutASoldRecordHasNoAutoFill... (no sold record, auto-fill, typed address keeps card), lookupRateLimit429..., lookupWithNoAddresses..., moreThanSixAddresses..., uprnOnlyLookup..., propertyTypeChips..., addingAHomePosts..., serverRefusalOnSave..., interestOnlySwitch... |
+| "Current valuation (£)" field (`pf_valuation`) under the mortgage fields; note (`pf_valuation_note`): area-estimate text with the server's HPI figure when editing and empty, generic text when adding or when the server's figure is the user's own; own-figure text once typed; "Use automatic estimate" (`pf_use_estimate`) only when non-empty, clears it | valuationFieldNoteFollowsWhatIsTypedAndTheResetButtonClearsIt (sections: editing with nothing typed, typing a figure, Use automatic estimate, note under the mortgage fields), addFormHasTheValuationFieldWithTheGenericNote (sections: empty and new, typing), anOwnFigureFromTheServerIsShownInTheFormAndNoEstimateIsOffered (sections: caption on the screen, form prefilled, emptied by hand) |
+| Valuation save: number sent, shown on the screen with the "Your valuation" caption (`stat_valuation_source`), reopen shows it, clearing sends an explicit `null` and the estimate returns; empty field sends `null` (edit and add), never omitted | savingAFigureSendsItShowsYourValuationOnTheScreenAndReopensWithItThenClearingSendsNull (sections: before, save sends the number, reopening, clearing sends null, reopened form empty), savingWithTheFieldEmptyAlwaysSendsAnExplicitNullNeverOmitsIt |
+| Valuation validation: text, zero, negative, over 1,000,000,000 give `pf_err_valuation` and send nothing; fixing it saves | invalidValuationShowsAnErrorUnderTheFieldAndSendsNothing (sections: text, zero, negative, too large, fix and save) |
+| Hide balances masks the estimate in the note | hideBalancesMasksTheEstimateInTheNote |
+| Test double (`FakePropertyServer`): number sets, absent keeps, null clears, zero refused (422) | theFakeServerKeepsOnAbsentSetsOnNumberAndClearsOnNull |
 
-## App shell and navigation: `AppNavigationUiTest` (28 tests, real MainActivity/AppRoot)
+## App shell and navigation: `AppNavigationUiTest` (29 tests, real MainActivity/AppRoot)
 
 Server version footer (`server_version_footer`: "Server v0.4.3" from /api/health, and "Server version unavailable" when health fails); Connect screen, plain-http confirm and its Cancel, sign-in button enablement, sign in, sign out, Change server; bottom tabs Home/Pulse/More; every More entry
 (Holdings, Sync, AI, Performance, Corporate, Connections, Add holding, Change password, Property) opens and its back returns; system back; leaving a sub screen via tab;
 Property gate through /auth/me (shown, hidden, refreshed from server both ways, 403 inside the screen); Home eye toggle and More hide switch; More toggles persist.
+Property valuation across screens (aHomeValueEditedOnHoldingsShowsAsYourValuationOnThePropertyScreenAndSavingItThereUpdatesTheLine; sections: estimate first, Holdings edit of the linked line is accepted, Property reloads and shows the same figure with the caption, saving on Property updates the line and refreshes Home and Holdings).
+
+## Holdings line linked to a home: `PropertyHoldingsLinkUiTest` (5 tests) + the real-app test above
+
+`ManualFormHost` (Edit values) against `FakePropertyServer`, which also enforces the server's rule that a PATCH of a real-estate line needs `opened_date` and `opening_value_gbp` (400 otherwise).
+| Control | Test(s) |
+|---|---|
+| `PROP_` line: "Linked to your Property page: editing this updates the home there too" (`linked_property_note`); opening date and amount pre-filled from the home (purchase month, deposit) with a note (`linked_prefill_note`); save sends `home_value` + `opened_date` + `opening_value_gbp`, accepted, `onChanged` and `onDone` fire, the Property valuation follows | aSyncedPropertyLineSaysItIsLinkedIsPrefilledAndSavesTheHomeValueWithOpeningDateAndAmount (sections: linked note, prefill, save) |
+| Existing opening values are kept, no prefill note | aLineThatAlreadyHasOpeningValuesKeepsThemAndIsNotPrefilled |
+| Ordinary real-estate line: no note, no Property request | anOrdinaryRealEstateLineHasNoNoteAndAsksNothingOfTheProperty |
+| Property unreadable (403): form still opens, empty opening values are refused locally, nothing sent | withoutAReadablePropertyTheFormStillOpensAndAskForTheOpeningValuesBeforeSending |
+| Form opens on fresh figures, not an earlier load | theFormOpensOnFreshFiguresNotOnWhatAnEarlierLoadHeld |
+
+JVM side: `PropertyValuationLogicTest` (strict parsing, validation, payload number / explicit null / never omitted, note-text selection, linked key and defaults), `PropertyValuationViewModelTest`
+(save sends the number or `null`, change callback, invalid input sends nothing, `invalidate`), `LinkedHoldingViewModelTest` (fresh details, linked home only for `PROP_` lines, PATCH body), and `ContractFixturesTest` (new keys modelled, one fixture with a value set).
 
 ## Version display: `VersionDisplayUiTest` (6 tests) + JVM `VersionTextTest` (10 tests)
 

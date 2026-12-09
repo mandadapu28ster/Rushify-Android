@@ -67,7 +67,7 @@ interface ApiService {
     @POST("api/lightyear/sync") suspend fun lightyearSync(): Response<LightyearSyncResult>
     /** Property (Beta). 403 "Property Beta is not enabled for your account." when the user is not enabled. */
     @GET("api/property") suspend fun propertyList(): PropertyList
-    @POST("api/property") suspend fun propertySave(@Body body: PropertyItem): PropertyList
+    @POST("api/property") suspend fun propertySave(@Body body: JsonObject): PropertyList
     @POST("api/property/active") suspend fun propertySetActive(@Body body: PropertyActiveRequest): PropertyActiveResult
     @DELETE("api/property/{id}") suspend fun propertyDelete(@Path("id") id: String): PropertyList
     /** 422 invalid postcode, 429 rate limited (20 per minute). */

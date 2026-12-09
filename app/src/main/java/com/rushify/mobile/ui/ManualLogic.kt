@@ -42,6 +42,21 @@ object ManualRules {
     const val MSG_EDIT_BASIS = "Purchase date and total GBP cost are required."
     const val MSG_BROKER = "Broker is required."
 
+    /** Lines created by "Sync to Dashboard" on the Property page carry this symbol prefix and the tracked home's id. */
+    const val PROPERTY_PREFIX = "PROP_"
+    const val LINKED_NOTE = "Linked to your Property page: editing this updates the home there too"
+    const val LINKED_PREFILL_NOTE = "Opening date and amount were filled in from your Property page (purchase date and deposit); change them if they are not right."
+
+    /** The tracked home's id when [symbol] is a "PROP_<id>" line, else null. */
+    fun linkedPropertyKey(symbol: String?): String? = symbol?.takeIf { it.startsWith(PROPERTY_PREFIX) }?.removePrefix(PROPERTY_PREFIX)?.takeIf { it.isNotBlank() }
+
+    /** Opening date (first of the purchase month, never in the future) and opening amount (the deposit: a home's value here is equity, value minus mortgage) for a synced line that has neither. */
+    fun linkedDefaults(h: com.rushify.mobile.data.PropertyItem, today: LocalDate): Pair<String, String> {
+        val d = runCatching { LocalDate.parse(h.purchaseDate.trim() + "-01") }.getOrNull()?.takeIf { !it.isAfter(today) }
+        val v = h.deposit.takeIf { it.isFinite() && it >= 0 }?.let { BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }.orEmpty()
+        return d?.toString().orEmpty() to v
+    }
+
     /** Drops currency symbols, spaces and thousands separators the way a user types money. */
     fun sanitizeDecimal(s: String) = s.trim().replace(",", "").replace("£", "").replace(" ", "")
 

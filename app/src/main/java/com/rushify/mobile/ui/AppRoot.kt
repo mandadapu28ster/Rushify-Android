@@ -194,7 +194,7 @@ private fun MainScaffold(
     val property: PropertyViewModel = viewModel(key = "$scopeKey/property", factory = f)
     val devices: DevicesViewModel = viewModel(key = "$scopeKey/devices", factory = f)
     // After a write: everything computed from holdings is stale (the server has already dropped its own caches).
-    val onWritten = { dashboard.refresh(); rollups.refresh(); wealth.refresh(); growth.refresh(); equity.refresh() }
+    val onWritten = { dashboard.refresh(); rollups.refresh(); wealth.refresh(); growth.refresh(); equity.refresh(); property.invalidate() }
     var dest by rememberSaveable { mutableStateOf<String?>(null) }
     val open: (Dest) -> Unit = { dest = it.name }
     val corporateState by corporate.state.collectAsState()

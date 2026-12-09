@@ -14,6 +14,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 val AppJson = Json {
@@ -773,7 +775,23 @@ data class PropertyItem(
     @EncodeDefault @SerialName("monthly_overpayment") val monthlyOverpayment: Double = 0.0,
     @EncodeDefault @SerialName("is_interest_only") val isInterestOnly: Boolean = false,
     @SerialName("chimnie_api_key") val chimnieApiKey: String? = null,
+    /** The user's own current valuation in GBP, or null when the area estimate (UK HPI) is used. Never encoded from here: the save body is built by `PropertyRules.savePayload`, which always sends it (number or explicit null). */
+    @SerialName("valuation_override") val valuationOverride: Double? = null,
+    /** When [valuationOverride] was set (ISO timestamp); read-only, never sent. */
+    @SerialName("valuation_override_at") val valuationOverrideAt: String? = null,
 )
+
+/**
+ * The body of POST /api/property. The server treats an ABSENT `valuation_override` as "leave unchanged", so the app always sends it:
+ * a positive number sets the user's own valuation, JSON `null` clears it (back to the area estimate). `AppJson` has `explicitNulls = false`,
+ * which would drop a null class property, so the object is built here and the key is added by hand.
+ */
+object PropertyPayload {
+    fun of(p: PropertyItem): JsonObject {
+        val base = AppJson.encodeToJsonElement(PropertyItem.serializer(), p).jsonObject
+        return JsonObject(base - "valuation_override" - "valuation_override_at" + ("valuation_override" to (p.valuationOverride?.let { JsonPrimitive(it) } ?: JsonNull)))
+    }
+}
 
 @Serializable
 data class PropertyList(

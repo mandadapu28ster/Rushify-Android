@@ -62,6 +62,38 @@ object PropertyRules {
 
     fun parseMoney(s: String): Double? = s.trim().replace(",", "").replace("£", "").toDoubleOrNull()?.takeIf { it.isFinite() }
 
+    // ---- your own valuation ("Current valuation (£)"), same wording as the web page ----
+    const val USER_VALUATION_SOURCE = "Your valuation"
+    const val HPI_SOURCE = "HM Land Registry UK HPI"
+    const val MAX_VALUATION = 1_000_000_000.0
+    const val VALUATION_INVALID = "Current valuation must be a positive amount, or leave it empty to use the area estimate."
+    const val VALUATION_TOO_BIG = "Current valuation cannot be more than £1,000,000,000."
+    const val VALUATION_NOTE_OWN = "Your figure. It is also used for this home on your Holdings page."
+    const val VALUATION_NOTE_GENERIC = "Leave empty to use the area estimate (UK House Price Index), or enter your own figure."
+    const val USE_ESTIMATE = "Use automatic estimate"
+    private val PLAIN_AMOUNT = Regex("^\\d+(\\.\\d+)?$")
+
+    /**
+     * Strict parse of the typed valuation: digits with an optional decimal part (a leading "£" and thousands commas are tolerated, as in the other money fields).
+     * Anything else ("abc", "1e3", "12d", "0x10", "NaN", "-5", "1.2.3") is null, and so is zero: it never silently becomes 0.
+     */
+    fun parseValuation(s: String): Double? {
+        val t = s.trim().removePrefix("£").trim().replace(",", "")
+        if (!PLAIN_AMOUNT.matches(t)) return null
+        return t.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    }
+
+    /** The helper text under the valuation field: [typed] is the field's text, [estimate] the server's current valuation when it is the HPI estimate. */
+    fun valuationNote(typed: String, isEdit: Boolean, estimate: Double?, hidden: Boolean = false): String = when {
+        typed.isNotBlank() -> VALUATION_NOTE_OWN
+        isEdit && estimate != null -> "Area estimate (UK House Price Index): ${if (hidden) Fmt.HIDDEN else PropertyFmt.gbp(estimate)}. Enter your own figure to replace it."
+        else -> VALUATION_NOTE_GENERIC
+    }
+
+    /** The HPI estimate for the home on screen, or null when the server says the figure is the user's own (or the calculation is missing). */
+    fun estimateOf(calc: PropertyCalc?): Double? =
+        calc?.results?.summary?.takeIf { it.valuationSource == HPI_SOURCE }?.currentValuation
+
     /** Everything the form holds, as text, so half-typed values survive. */
     data class Form(
         val id: String? = null,
@@ -78,6 +110,8 @@ object PropertyRules {
         val overpay: String = "0",
         val interestOnly: Boolean = false,
         val chimnieKey: String? = null,
+        /** The user's own valuation as typed; empty means "use the area estimate". */
+        val valuation: String = "",
     ) { val isEdit get() = id != null }
 
     fun newForm(existingCount: Int) = Form(name = nextName(existingCount), postcode = "")
@@ -85,13 +119,14 @@ object PropertyRules {
         id = p.id, name = p.name, postcode = p.postcode, addressLine = p.addressLine, uprn = p.uprn.orEmpty(), propertyType = p.propertyType,
         price = num(p.purchasePrice), date = p.purchaseDate, deposit = num(p.deposit), rate = num(p.annualInterestRate),
         term = p.mortgageTermYears.toString(), overpay = num(p.monthlyOverpayment), interestOnly = p.isInterestOnly, chimnieKey = p.chimnieApiKey,
+        valuation = p.valuationOverride?.takeIf { it > 0 }?.let { num(it) }.orEmpty(),
     )
 
     private fun num(d: Double) = if (d == Math.floor(d) && d < 1e12) d.toLong().toString() else d.toString()
 
     sealed class Check {
         data class Ok(val item: PropertyItem) : Check()
-        /** Field key (name, postcode, price, date, deposit, rate, term, overpay) to the message shown under it. */
+        /** Field key (name, postcode, price, date, deposit, rate, term, overpay, valuation) to the message shown under it. */
         data class Errors(val byField: Map<String, String>) : Check() { val first get() = byField.values.first() }
     }
 
@@ -118,6 +153,12 @@ object PropertyRules {
         val over = if (f.overpay.isBlank()) 0.0 else parseMoney(f.overpay)
         if (over == null) e["overpay"] = "Enter the monthly overpayment (0 if none)."
         else if (over < 0) e["overpay"] = "Overpayment cannot be negative."
+        var valuation: Double? = null
+        if (f.valuation.isNotBlank()) {
+            valuation = parseValuation(f.valuation)
+            if (valuation == null) e["valuation"] = VALUATION_INVALID
+            else if (valuation > MAX_VALUATION) e["valuation"] = VALUATION_TOO_BIG
+        }
         if (e.isNotEmpty()) return Check.Errors(e)
         return Check.Ok(
             PropertyItem(
@@ -125,6 +166,7 @@ object PropertyRules {
                 uprn = f.uprn.trim().ifEmpty { null }, propertyType = f.propertyType.lowercase(Locale.UK),
                 purchasePrice = price!!, purchaseDate = f.date.trim(), deposit = dep!!, mortgageTermYears = term!!,
                 annualInterestRate = rate!!, monthlyOverpayment = over!!, isInterestOnly = f.interestOnly, chimnieApiKey = f.chimnieKey,
+                valuationOverride = valuation,
             ),
         )
     }

@@ -106,6 +106,9 @@ class PropertyViewModel(private val repo: RushifyRepository) : ViewModel() {
 
     fun load() { if (!started) { started = true; refresh() } }
 
+    /** Something else changed a home's figures (e.g. its value was edited on the Holdings page): the next time the screen opens it reloads, so it never shows a stale value. */
+    fun invalidate() { started = false }
+
     /** The list, then the calculation for `target` (default: the active home). */
     fun refresh(target: String? = null) {
         viewModelScope.launch { reloadNow(target) }
@@ -241,7 +244,8 @@ class PropertyViewModel(private val repo: RushifyRepository) : ViewModel() {
         s.copy(form = fu.copy(form = PropertyRules.autoFill(fu.form, sold), errors = emptyMap(), error = null))
     }
 
-    fun save() {
+    /** [onValuationChanged] runs after a save that set, changed or cleared the user's own valuation: the server has then also changed the linked Holdings line, so the caller refreshes Home and Holdings. */
+    fun save(onValuationChanged: () -> Unit = {}) {
         val fu = ui.value.form ?: return
         if (fu.saving) return
         when (val c = PropertyRules.validate(fu.form)) {
@@ -255,6 +259,10 @@ class PropertyViewModel(private val repo: RushifyRepository) : ViewModel() {
                         return@launch
                     }
                     ui.update { it.copy(form = null) }
+                    // The home the form was filled from: the calculated one (what Settings opened), else the list entry.
+                    val shown = ui.value.calc?.property?.takeIf { it.id == fu.form.id } ?: ui.value.list?.properties?.firstOrNull { it.id == fu.form.id }
+                    val old = shown?.valuationOverride
+                    if (c.item.valuationOverride != old) onValuationChanged()
                     // A newly added home becomes the one shown; an edit stays on the same home.
                     val added = saved.properties.mapNotNull { it.id }.firstOrNull { it !in before }
                     val target = if (fu.form.isEdit) fu.form.id else added
@@ -278,7 +286,7 @@ fun PropertyScreen(vm: PropertyViewModel, onBack: () -> Unit, onDashboardSynced:
     LaunchedEffect(Unit) { vm.load() }
     val form = s.form
     SubScreen("Property", { if (vm.ui.value.form != null) vm.closeForm() else onBack() }, Modifier.testTag("property_screen")) {
-        if (form != null) { PropertyForm(vm, form); return@SubScreen }
+        if (form != null) { PropertyForm(vm, form, s.calc, onDashboardSynced); return@SubScreen }
         PullToRefreshBox(isRefreshing = s.refreshing && s.calc != null, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PropertyHeader(s)
@@ -397,7 +405,7 @@ private fun PropertyBody(vm: PropertyViewModel, s: PropertyUi, onDashboardSynced
     }
 
     // Four stat cards
-    StatCard("stat_valuation", "Property Valuation", m(sum.currentValuation), RColors.Text, "${sm(sum.valuationChangeGbp)} (${PropertyFmt.signedPct(sum.valuationChangePct)})", "Purchase: ${m(sum.purchasePrice)} (${sum.purchaseDate})")
+    StatCard("stat_valuation", "Property Valuation", m(sum.currentValuation), RColors.Text, "${sm(sum.valuationChangeGbp)} (${PropertyFmt.signedPct(sum.valuationChangePct)})", "Purchase: ${m(sum.purchasePrice)} (${sum.purchaseDate})", caption = PropertyRules.USER_VALUATION_SOURCE.takeIf { sum.valuationSource == it })
     StatCard("stat_mortgage", "Mortgage Balance", m(sum.currentMortgageBalance), Mortgage, "${m(sum.principalPaidOff)} paid down", "Repayment: ${m(sum.totalMonthlyPayment)} / mo")
     StatCard("stat_equity", "Net Home Equity", m(sum.currentEquity), RColors.Gain, "${sm(sum.netEquityGain)} profit", "Original Cash Deposit: ${m(sum.deposit)}")
     StatCard("stat_ltv", "Current LTV Ratio", PropertyFmt.pct(sum.currentLtv), Ltv, propertyLtvTier(sum.currentLtv), "At Purchase: ${PropertyFmt.pct(sum.initialLtv)} LTV")
@@ -436,10 +444,11 @@ private fun PropertyBody(vm: PropertyViewModel, s: PropertyUi, onDashboardSynced
 }
 
 @Composable
-private fun StatCard(tag: String, title: String, value: String, color: Color, chip: String, foot: String) {
+private fun StatCard(tag: String, title: String, value: String, color: Color, chip: String, foot: String, caption: String? = null) {
     RCard(Modifier.testTag(tag)) {
         Muted(title)
         Num(value, color = color, size = 26, bold = true)
+        caption?.let { Muted(it, Modifier.testTag("${tag}_source")) }
         Num(chip, color = RColors.Muted, size = 12)
         Muted(foot)
     }
@@ -557,7 +566,7 @@ private fun FieldE(label: String, value: String, onChange: (String) -> Unit, tag
 }
 
 @Composable
-private fun PropertyForm(vm: PropertyViewModel, fu: PropertyFormUi) {
+private fun PropertyForm(vm: PropertyViewModel, fu: PropertyFormUi, calc: PropertyCalc?, onValuationChanged: () -> Unit) {
     val f = fu.form
     val priceInView = remember { BringIntoViewRequester() }
     // After picking an address the list collapses; scroll (animated) so the next field, the purchase price, is on screen. No keyboard.
@@ -594,6 +603,7 @@ private fun PropertyForm(vm: PropertyViewModel, fu: PropertyFormUi) {
         FieldE("Interest rate (% p.a.)", f.rate, { v -> vm.edit { it.copy(rate = v) } }, "pf_rate", fu.errors, "rate", number = true)
         FieldE("Mortgage term (years)", f.term, { v -> vm.edit { it.copy(term = v) } }, "pf_term", fu.errors, "term", number = true)
         FieldE("Contract overpayment (£/month)", f.overpay, { v -> vm.edit { it.copy(overpay = v) } }, "pf_overpay", fu.errors, "overpay", number = true)
+        ValuationField(vm, fu, calc)
         val tick = rememberTick()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Interest-only mortgage (capital paid at the end)", color = RColors.Text, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
@@ -603,9 +613,21 @@ private fun PropertyForm(vm: PropertyViewModel, fu: PropertyFormUi) {
             )
         }
         Spacer(Modifier.height(4.dp))
-        Button(vm::save, enabled = !fu.saving, modifier = Modifier.fillMaxWidth().testTag("pf_save")) { Text(if (fu.saving) "Saving…" else if (f.isEdit) "Save changes" else "Add home") }
+        Button({ vm.save(onValuationChanged) }, enabled = !fu.saving, modifier = Modifier.fillMaxWidth().testTag("pf_save")) { Text(if (fu.saving) "Saving…" else if (f.isEdit) "Save changes" else "Add home") }
         SecondaryButton(vm::closeForm, modifier = Modifier.fillMaxWidth().testTag("pf_cancel")) { Text("Cancel") }
         if (f.isEdit) SecondaryButton({ f.id?.let(vm::requestDelete) }, destructive = true, modifier = Modifier.fillMaxWidth().testTag("pf_delete")) { Text("Remove this home") }
+    }
+}
+
+/** "Current valuation (£)": the user's own figure; empty means the area estimate. The note and the reset button follow what is typed. */
+@Composable
+private fun ValuationField(vm: PropertyViewModel, fu: PropertyFormUi, calc: PropertyCalc?) {
+    val f = fu.form
+    val hide = LocalHideBalances.current
+    Column {
+        FieldE("Current valuation (£)", f.valuation, { v -> vm.edit { it.copy(valuation = v) } }, "pf_valuation", fu.errors, "valuation", number = true, hint = "Automatic area estimate")
+        Muted(PropertyRules.valuationNote(f.valuation, f.isEdit, PropertyRules.estimateOf(calc), hide), Modifier.padding(top = 4.dp).testTag("pf_valuation_note"))
+        if (f.valuation.isNotBlank()) SecondaryButton({ vm.edit { it.copy(valuation = "") } }, modifier = Modifier.padding(top = 6.dp).testTag("pf_use_estimate")) { Text(PropertyRules.USE_ESTIMATE) }
     }
 }
 

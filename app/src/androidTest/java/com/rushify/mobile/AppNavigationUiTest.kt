@@ -2,7 +2,11 @@ package com.rushify.mobile
 
 import android.Manifest
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -280,5 +284,43 @@ class AppNavigationUiTest {
         launch(); openMore(); click("logout"); waitTag("username")
         assertEquals(1, env.count("POST", "/api/auth/logout")); assertTrue(env.written.first { it.startsWith("POST /api/auth/logout") }.contains("rfr_out"))
         assertEquals(null, container.session.current.refreshToken)
+    }
+
+    // ================================================================ Property valuation <-> Holdings line, through the real app
+
+    @Test fun aHomeValueEditedOnHoldingsShowsAsYourValuationOnThePropertyScreenAndSavingItThereUpdatesTheLine() {
+        val fake = FakePropertyServer(env, holdingId = 1); fake.holdingHomeValue = 353850.0; fake.install()     // the dashboard fixture's "Living Home" is manual line 1
+        signIn(true); launch(); openMore()
+        fun section(name: String, block: () -> Unit) = try { block() } catch (t: Throwable) { throw AssertionError("[$name] ${t.message}", t) }
+        section("Property starts on the area estimate, with no source caption") {
+            click("menu_Property"); waitTag("property_address"); waitText("£353,850"); assertFalse(tagged("stat_valuation_source"))
+            click("back"); waitTag("menu_Holdings")
+        }
+        section("Holdings: edit the line, it says it is linked, and the save is accepted") {
+            click("menu_Holdings"); waitTag("holdings_list")
+            rule.waitUntil(20_000) { runCatching { rule.onNodeWithTag("holdings_list").performScrollToNode(hasTestTag("group_property__manual entry")) }.isSuccess }
+            click("group_property__manual entry")
+            rule.waitUntil(20_000) { runCatching { rule.onNodeWithTag("holdings_list").performScrollToNode(hasText("Living Home")) }.isSuccess }
+            rule.onAllNodesWithText("Living Home")[0].performClick()
+            click("act_values"); waitTag("linked_property_note"); waitText("Linked to your Property page: editing this updates the home there too")
+            rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("f_opened").assertTextContains("2022-01-01") }.isSuccess }
+            rule.onNodeWithTag("f_home").performScrollTo().performTextClearance(); rule.onNodeWithTag("f_home").performTextInput("520000")
+            click("form_save")
+            rule.waitUntil(10_000) { fake.valuation == 520000.0 }
+            rule.waitUntil(10_000) { !tagged("manual_form") }
+        }
+        section("the Property screen reloads and shows the same figure, labelled as the user's own") {
+            val before = env.count("GET", "/api/property")
+            click("back"); waitTag("menu_Property"); click("menu_Property")
+            waitTag("stat_valuation_source"); waitText("£520,000")
+            assertTrue("Property data was reloaded, not served stale", env.count("GET", "/api/property") > before)
+        }
+        section("saving a new figure on Property updates the linked line and refreshes Home and Holdings") {
+            val dash = env.count("GET", "/api/portfolio/dashboard")
+            click("property_settings"); waitTag("property_form"); rule.onNodeWithTag("pf_valuation").performScrollTo().performTextClearance(); rule.onNodeWithTag("pf_valuation").performTextInput("540000"); click("pf_save")
+            rule.waitUntil(10_000) { fake.holdingHomeValue == 540000.0 }
+            rule.waitUntil(10_000) { env.count("GET", "/api/portfolio/dashboard") > dash }
+            waitText("£540,000")
+        }
     }
 }

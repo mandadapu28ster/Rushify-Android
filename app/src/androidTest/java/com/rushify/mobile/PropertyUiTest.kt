@@ -33,6 +33,7 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -275,7 +276,7 @@ class PropertyUiTest {
     // ================================================================ chart and overpayment
 
     @Test fun contractOverpaymentLoadedFromTheHomeSeedsTheCalculator() {
-        val seeded = calcJson.replace("\"monthly_overpayment\":0.0,\"is_interest_only\":false,\"chimnie_api_key\":null}", "\"monthly_overpayment\":275.0,\"is_interest_only\":false,\"chimnie_api_key\":null}")
+        val seeded = calcJson.replace("\"monthly_overpayment\":0.0,\"is_interest_only\":false,\"chimnie_api_key\":null,", "\"monthly_overpayment\":275.0,\"is_interest_only\":false,\"chimnie_api_key\":null,")
         routes(calcBody = { seeded }); show(); waitTag("property_address")
         click("view_Overpayment"); waitTag("overpay_input"); rule.onNodeWithTag("overpay_input").assertTextContains("275")
     }
@@ -579,5 +580,128 @@ class PropertyUiTest {
         openAdd(); type("pf_postcode", "OX11 6GS"); click("pf_interest_only"); click("pf_save")
         waitFor { posted("POST /api/property {").size == 1 }
         assertTrue(posted("POST /api/property {").single().contains("\"is_interest_only\":true"))
+    }
+
+    // ================================================================ your own valuation ("Current valuation (£)")
+
+    private val estimateNote = "Area estimate (UK House Price Index): £353,850. Enter your own figure to replace it."
+    private fun noteWith(text: String) = waitFor(5_000) { runCatching { rule.onNodeWithTag("pf_valuation_note").assertTextContains(text) }.isSuccess }
+    private fun valuationPosts() = posted("POST /api/property {")
+
+    private fun showWithServer(fake: FakePropertyServer = FakePropertyServer(env)): FakePropertyServer {
+        fake.install(); show(); waitTag("property_address"); return fake
+    }
+
+    @Test fun valuationFieldNoteFollowsWhatIsTypedAndTheResetButtonClearsIt() {
+        showWithServer()
+        section("editing with nothing typed: area estimate note, no reset button") {
+            click("property_settings"); waitTag("property_form"); waitText("Current valuation (£)")
+            noteWith(estimateNote); assertFalse(tagged("pf_use_estimate"))
+        }
+        section("typing a figure: own-figure note and the reset button appear") {
+            type("pf_valuation", "450000")
+            noteWith("Your figure. It is also used for this home on your Holdings page."); waitTag("pf_use_estimate"); waitText("Use automatic estimate")
+            rule.onNodeWithTag("pf_valuation").assertTextContains("450000")
+        }
+        section("Use automatic estimate clears the field and brings the estimate note back") {
+            click("pf_use_estimate")
+            noteWith(estimateNote); waitFor { !tagged("pf_use_estimate") }
+        }
+        section("the note sits under the mortgage fields, in the form") {
+            waitTag("pf_overpay"); waitTag("pf_valuation"); waitTag("pf_valuation_note"); waitTag("pf_interest_only")
+        }
+    }
+
+    @Test fun addFormHasTheValuationFieldWithTheGenericNote() {
+        showWithServer(); click("property_add_home"); waitTag("property_form")
+        section("empty and new: generic note, no estimate figure, no button") {
+            waitTag("pf_valuation"); noteWith("Leave empty to use the area estimate (UK House Price Index), or enter your own figure.")
+            assertFalse(has("Area estimate (UK House Price Index):", sub = true)); assertFalse(tagged("pf_use_estimate"))
+        }
+        section("typing shows the own-figure note") { type("pf_valuation", "250000"); noteWith(PropertyRules.VALUATION_NOTE_OWN); waitTag("pf_use_estimate") }
+    }
+
+    @Test fun savingAFigureSendsItShowsYourValuationOnTheScreenAndReopensWithItThenClearingSendsNull() {
+        val fake = showWithServer()
+        section("before: the HPI estimate, no source caption") {
+            waitText("£353,850"); assertFalse(tagged("stat_valuation_source"))
+        }
+        section("save sends the number, the screen shows it with the Your valuation caption") {
+            click("property_settings"); waitTag("property_form"); type("pf_valuation", "450000"); click("pf_save")
+            waitFor { valuationPosts().size == 1 }
+            val body = valuationPosts().single()
+            assertTrue(body, body.contains("\"valuation_override\":450000.0")); assertTrue(body, body.contains("\"id\":\"home_1\""))
+            assertEquals(450000.0, fake.valuation!!, 0.0)
+            waitFor { !tagged("property_form") }
+            waitTag("stat_valuation_source"); rule.onNodeWithTag("stat_valuation_source").assertTextContains("Your valuation")
+            waitText("£450,000")
+        }
+        section("reopening shows the stored figure and the own-figure note") {
+            click("property_settings"); waitTag("property_form")
+            waitFor { runCatching { rule.onNodeWithTag("pf_valuation").assertTextContains("450000") }.isSuccess }
+            noteWith(PropertyRules.VALUATION_NOTE_OWN); waitTag("pf_use_estimate")
+        }
+        section("clearing with the button and saving sends an explicit null and the estimate returns") {
+            click("pf_use_estimate"); click("pf_save")
+            waitFor { valuationPosts().size == 2 }
+            val body = valuationPosts().last()
+            assertTrue(body, body.contains("\"valuation_override\":null"))
+            assertNull(fake.valuation)
+            waitFor { !tagged("property_form") }; waitFor { !tagged("stat_valuation_source") }
+            waitText("£353,850")
+        }
+        section("a reopened form is empty again with the estimate note") {
+            click("property_settings"); waitTag("property_form"); noteWith(estimateNote); assertFalse(tagged("pf_use_estimate"))
+        }
+    }
+
+    @Test fun savingWithTheFieldEmptyAlwaysSendsAnExplicitNullNeverOmitsIt() {
+        showWithServer(); click("property_settings"); waitTag("property_form"); click("pf_save")
+        waitFor { valuationPosts().size == 1 }
+        val body = valuationPosts().single()
+        assertTrue(body, body.contains("\"valuation_override\":null"))
+        // an add sends it too
+        waitFor { !tagged("property_form") }; click("property_add_home"); waitTag("property_form"); type("pf_postcode", "SW1A 2AA"); click("pf_save")
+        waitFor { valuationPosts().size == 2 }
+        assertTrue(valuationPosts().last(), valuationPosts().last().contains("\"valuation_override\":null") && !valuationPosts().last().contains("\"id\""))
+    }
+
+    @Test fun invalidValuationShowsAnErrorUnderTheFieldAndSendsNothing() {
+        showWithServer(); click("property_settings"); waitTag("property_form")
+        section("text") { type("pf_valuation", "abc"); click("pf_save"); waitTag("pf_err_valuation"); waitText(PropertyRules.VALUATION_INVALID); waitTag("pf_error"); assertEquals(0, valuationPosts().size) }
+        section("zero is not silently accepted") { type("pf_valuation", "0"); click("pf_save"); waitTag("pf_err_valuation"); assertEquals(0, valuationPosts().size) }
+        section("negative") { type("pf_valuation", "-5"); click("pf_save"); waitTag("pf_err_valuation"); assertEquals(0, valuationPosts().size) }
+        section("too large") { type("pf_valuation", "1000000001"); click("pf_save"); waitTag("pf_err_valuation"); waitText(PropertyRules.VALUATION_TOO_BIG); assertEquals(0, valuationPosts().size) }
+        section("the form stays open, and fixing the figure saves") {
+            assertTrue(tagged("property_form")); type("pf_valuation", "460000"); click("pf_save"); waitFor { valuationPosts().size == 1 }
+            assertTrue(valuationPosts().single().contains("\"valuation_override\":460000.0"))
+        }
+    }
+
+    @Test fun anOwnFigureFromTheServerIsShownInTheFormAndNoEstimateIsOffered() {
+        showWithServer(FakePropertyServer(env, startValuation = 400000.0))
+        section("caption on the screen") { waitTag("stat_valuation_source"); waitText("£400,000") }
+        section("form prefilled with the figure; own-figure note") {
+            click("property_settings"); waitTag("property_form"); waitFor { runCatching { rule.onNodeWithTag("pf_valuation").assertTextContains("400000") }.isSuccess }
+            noteWith(PropertyRules.VALUATION_NOTE_OWN); waitTag("pf_use_estimate")
+        }
+        section("emptied by hand: the generic note (the server's figure is not the estimate), no button") {
+            type("pf_valuation", ""); noteWith("Leave empty to use the area estimate (UK House Price Index), or enter your own figure."); waitFor { !tagged("pf_use_estimate") }
+        }
+    }
+
+    @Test fun hideBalancesMasksTheEstimateInTheNote() {
+        FakePropertyServer(env).install(); show(hidden = true); waitTag("property_address")
+        click("property_settings"); waitTag("property_form"); waitTag("pf_valuation_note"); rule.onNodeWithTag("pf_valuation_note").performScrollTo().assertTextContains("••••", substring = true); assertFalse(has("353", sub = true))
+    }
+
+    @Test fun theFakeServerKeepsOnAbsentSetsOnNumberAndClearsOnNull() {
+        val fake = FakePropertyServer(env); fake.install()
+        fun post(json: String) = Thread { (java.net.URL(env.baseUrl + "/api/property").openConnection() as java.net.HttpURLConnection).apply { requestMethod = "POST"; doOutput = true; setRequestProperty("Content-Type", "application/json"); outputStream.use { it.write(json.toByteArray()) }; responseCode }.disconnect() }.also { it.start() }.join()
+        post("""{"id":"home_1","name":"x"}"""); assertNull(fake.valuation)
+        post("""{"id":"home_1","valuation_override":450000}"""); assertEquals(450000.0, fake.valuation!!, 0.0)
+        post("""{"id":"home_1","name":"renamed"}"""); assertEquals("absent keeps it", 450000.0, fake.valuation!!, 0.0)
+        post("""{"id":"home_1","valuation_override":null}"""); assertNull("null clears it", fake.valuation)
+        post("""{"id":"home_1","valuation_override":0}"""); assertNull("zero is refused", fake.valuation)
     }
 }

@@ -74,7 +74,7 @@ fun MoreScreen(
             MenuRow("AI assistant", "Ask about your portfolio", Dest.Ai, onOpen, RTint.Ai, RIcons.Sparkles)
             MenuRow("Performance & income", "Growth, benchmarks, dividends", Dest.Performance, onOpen, RTint.Performance, RIcons.TrendingUp)
             // Property (Beta) is shown only when /auth/me says the account has it (admins included, decided by the server).
-            if (PropertyRules.visible(st.propertyBeta)) MenuRow("Property", "UK home equity, mortgage and LTV milestones", Dest.Property, onOpen, RTint.Property, RIcons.Home, beta = true)
+            if (PropertyRules.visible(st.propertyBeta)) MenuRow("Property", "UK home equity and mortgage", Dest.Property, onOpen, RTint.Property, RIcons.Home, beta = true)
             MenuRow("Corporate actions", "Splits, mergers, symbols to confirm", Dest.Corporate, onOpen, RTint.Corporate, RIcons.Bank, badge = attention)
             MenuRow("Connections & keys", "Trading 212, SnapTrade, Lightyear, Monzo and AI status", Dest.Connections, onOpen, RTint.Connections, RIcons.Link)
             MenuRow("Add holding", "Stock or ETF lot, property, cash savings, other asset", Dest.AddManual, onOpen, RTint.AddHolding, Icons.Filled.AddCircle)

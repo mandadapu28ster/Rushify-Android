@@ -177,7 +177,7 @@ fun LoginScreen(vm: AuthViewModel, server: String, expired: Boolean) {
             Button(onClick = { vm.login(user, pass) }, enabled = !ui.busy && !ui.locked && user.isNotBlank() && pass.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("sign_in")) {
                 Text(if (ui.busy) "Signing in…" else "Sign in")
             }
-            TextButton(onClick = vm::changeServer, colors = ButtonDefaults.textButtonColors(contentColor = RColors.Muted)) { Text("Change server", fontSize = 14.sp) }
+            TextButton(onClick = vm::changeServer, modifier = Modifier.testTag("change_server"), colors = ButtonDefaults.textButtonColors(contentColor = RColors.Muted)) { Text("Change server", fontSize = 14.sp) }
             Spacer(Modifier.height(60.dp))
         }
     }

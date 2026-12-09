@@ -1,0 +1,233 @@
+package com.rushify.mobile
+
+import android.Manifest
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.rushify.mobile.data.Me
+import com.rushify.mobile.ui.Dest
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The whole app, from MainActivity down: real AppRoot, real navigation, real view models, real Room cache,
+ * talking to an in-process MockWebServer (the session is pointed at it; no live server is ever contacted).
+ */
+@RunWith(AndroidJUnit4::class)
+class AppNavigationUiTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private lateinit var env: DeviceEnv
+    private lateinit var container: AppContainer
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Before fun setUp() {
+        env = DeviceEnv()
+        val app = ApplicationProvider.getApplicationContext<RushifyApp>()
+        container = app.container
+        // The notification permission sheet would otherwise open over the app after sign-in.
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        runBlocking { container.repo.wipeCache() }
+        container.session.biometricLock = false
+        container.session.hideBalances = false
+        container.session.clearServer()
+        routeEverything()
+    }
+
+    @After fun tearDown() {
+        scenario?.close()
+        container.session.clearServer()
+        runBlocking { container.repo.wipeCache() }
+        env.close()
+    }
+
+    // ---- helpers ----
+    private fun has(t: String, sub: Boolean = false) = rule.onAllNodesWithText(t, substring = sub).fetchSemanticsNodes().isNotEmpty()
+    private fun waitText(t: String, sub: Boolean = false) = rule.waitUntil(10_000) { has(t, sub) }
+    private fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+    private fun waitTag(tag: String, ms: Long = 10_000) = rule.waitUntil(ms) { tagged(tag) }
+    private fun click(tag: String) { waitTag(tag); runCatching { rule.onNodeWithTag(tag).performScrollTo() }; rule.onNodeWithTag(tag).performClick() }
+    private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
+
+    private fun routeEverything(me: String = fixture("me_property_beta.json")) {
+        env.route("GET", "/api/auth/me") { env.ok(me) }
+        env.route("GET", "/api/health") { env.ok("""{"status":"ok","app":"rushify","version":"0.4.3"}""") }
+        env.route("POST", "/api/auth/login") { env.ok("""{"access_token":"jwt-1","token_type":"bearer"}""") }
+        env.route("GET", "/api/portfolio/dashboard") { env.ok(fixture("holdings_dashboard.json")) }
+        env.route("GET", "/api/portfolio/holdings-rollups") { env.ok(fixture("rollups.json")) }
+        env.route("GET", "/api/portfolio/manual-wealth-series") { env.ok(fixture("wealth.json")) }
+        env.route("GET", "/api/portfolio/growth") { env.ok(fixture("growth.json")) }
+        env.route("GET", "/api/portfolio/benchmarks") { env.ok(fixture("benchmarks.json")) }
+        env.route("GET", "/api/portfolio/dividend-dashboard") { env.ok(fixture("dividends.json")) }
+        env.route("GET", "/api/portfolio/ticker-maps") { env.ok(fixture("ticker_maps.json")) }
+        env.route("GET", "/api/portfolio/credentials") { env.ok(fixture("credentials.json")) }
+        env.route("GET", "/api/portfolio/manual") { env.ok("[]") }
+        env.route("GET", "/api/corporate-actions") { env.ok(fixture("corporate.json")) }
+        env.route("GET", "/api/monzo/status") { env.ok(fixture("monzo.json")) }
+        env.route("POST", "/api/monzo/refresh-if-stale") { env.ok("""{"refreshed":false}""") }
+        env.route("GET", "/api/lightyear/status") { env.ok(fixture("lightyear_status.json")) }
+        env.route("GET", "/api/sync/status") { env.ok("""{"t212_configured":true,"accounts":{}}""") }
+        env.route("GET", "/api/snaptrade/status") { env.ok("""{"snaptrade_configured":true}""") }
+        env.route("GET", "/api/snaptrade/connections") { env.ok("[]") }
+        env.route("GET", "/api/sync/manual-quota") { env.ok(fixture("quota.json")) }
+        env.route("GET", "/api/sync/history") { env.ok(fixture("sync_history.json")) }
+        env.route("GET", "/api/pulse/radar") { env.ok(fixture("radar.json")) }
+        env.route("GET", "/api/pulse/news") { env.ok("""{"groups":[],"symbols":[]}""") }
+        env.route("GET", "/api/pulse/watchlists") { env.ok(fixture("watchlists.json")) }
+        env.route("GET", "/api/property") { env.ok(fixture("property_list.json")) }
+        env.route("POST", "/api/property/calculate") { env.ok(fixture("property_calc.json")) }
+    }
+
+    private fun signIn(propertyBeta: Boolean, role: String = "user") {
+        container.session.setServer(env.baseUrl)
+        container.session.saveLogin("jwt-1", Me(id = 7, username = "TestUser", role = role, propertyBetaEnabled = propertyBeta))
+    }
+
+    private fun launch() { scenario = ActivityScenario.launch(MainActivity::class.java) }
+    private fun openMore() { click("tab_More"); waitTag("menu_Holdings") }
+
+    // ================================================================ connect and sign in
+
+    @Test fun connectThenSignInReachesHomeAndSignOutReturnsToSignIn() {
+        launch()
+        waitTag("server_url"); waitText("Connect to your Rushify server")
+        type("server_url", env.baseUrl)
+        click("connect")
+        waitTag("accept_http"); waitText("Connect anyway")                 // plain http asks first
+        click("accept_http")
+        waitTag("username"); waitText("Sign in")
+        rule.onNodeWithTag("sign_in").assertIsNotEnabled()                 // empty form
+        type("username", "TestUser"); type("password", "Passw0rd!x")
+        rule.onNodeWithTag("sign_in").assertIsEnabled()
+        click("sign_in")
+        waitTag("tab_Home"); waitTag("home_title")
+        assertEquals(1, env.count("POST", "/api/auth/login"))
+        openMore(); click("logout")
+        waitTag("username"); assertFalse(tagged("tab_Home"))
+    }
+
+    @Test fun changeServerReturnsToTheConnectScreen() {
+        container.session.setServer(env.baseUrl)
+        launch()
+        waitTag("username"); click("change_server")
+        waitTag("server_url")
+    }
+
+    @Test fun cancellingTheHttpWarningStaysOnTheConnectScreen() {
+        launch(); waitTag("server_url"); type("server_url", env.baseUrl); click("connect")
+        waitTag("accept_http"); rule.onAllNodesWithText("Cancel")[0].performClick()
+        rule.waitUntil(3_000) { !tagged("accept_http") }; assertTrue(tagged("server_url"))
+    }
+
+    // ================================================================ tabs
+
+    @Test fun bottomBarSwitchesBetweenHomePulseAndMore() {
+        signIn(propertyBeta = false); launch()
+        waitTag("home_title"); waitText("Net worth")
+        click("tab_Pulse"); waitText("Radar"); waitText("News"); waitText("Watchlists"); assertFalse(tagged("home_title"))
+        click("tab_More"); waitTag("menu_Holdings"); waitText("Privacy & security")
+        click("tab_Home"); waitTag("home_title"); assertFalse(tagged("menu_Holdings"))
+    }
+
+    // ================================================================ every More entry opens and goes back
+
+    private fun assertOpensAndBacks(dest: Dest, marker: () -> Unit) {
+        openMore()
+        click("menu_${dest.name}")
+        marker()
+        assertFalse("More list should be replaced by ${dest.name}", tagged("menu_${dest.name}"))
+        click("back")
+        waitTag("menu_${dest.name}")
+    }
+
+    @Test fun holdingsEntryOpensHoldingsAndBackReturnsToMore() { signIn(false); launch(); assertOpensAndBacks(Dest.Holdings) { waitTag("holdings_search") } }
+    @Test fun syncEntryOpensSyncAndBackReturnsToMore() { signIn(false); launch(); assertOpensAndBacks(Dest.Sync) { waitTag("sync_T212"); waitTag("broker_LIGHTYEAR") } }
+    @Test fun aiEntryOpensTheAssistantAndBackReturnsToMore() { signIn(false); launch(); assertOpensAndBacks(Dest.Ai) { waitTag("ai_send") } }
+    @Test fun performanceEntryOpensPerformanceAndBackReturnsToMore() { signIn(false); launch(); assertOpensAndBacks(Dest.Performance) { waitTag("perf_tab_Growth"); waitTag("perf_tab_Benchmarks"); waitTag("perf_tab_Dividends") } }
+    @Test fun corporateEntryOpensCorporateActionsAndBackReturnsToMore() { signIn(false); launch(); assertOpensAndBacks(Dest.Corporate) { waitText("Corporate actions"); waitTag("confirm_3") } }
+    @Test fun connectionsEntryOpensConnectionsAndBackReturnsToMore() { signIn(false); launch(); assertOpensAndBacks(Dest.Connections) { waitTag("conn_t212"); waitTag("conn_lightyear") } }
+    @Test fun addHoldingEntryOpensTheFormAndBackReturnsToMore() { signIn(false); launch(); assertOpensAndBacks(Dest.AddManual) { waitText("Add holding"); waitTag("add_kind_listed") } }
+    @Test fun changePasswordEntryOpensTheFormAndBackReturnsToMore() { signIn(false); launch(); assertOpensAndBacks(Dest.Password) { waitTag("pw_current"); waitTag("pw_submit") } }
+    @Test fun propertyEntryOpensPropertyAndBackReturnsToMore() { signIn(true); launch(); assertOpensAndBacks(Dest.Property) { waitTag("property_screen"); waitTag("property_address") } }
+
+    @Test fun systemBackFromASubScreenReturnsToMore() {
+        signIn(false); launch(); openMore(); click("menu_Connections"); waitTag("conn_t212")
+        Espresso.pressBack(); waitTag("menu_Holdings")
+    }
+
+    @Test fun tappingTheHomeTabWhileOnASubScreenLeavesIt() {
+        signIn(false); launch(); openMore(); click("menu_Performance"); waitTag("perf_tab_Growth")
+        click("tab_Home"); waitTag("home_title"); assertFalse(tagged("perf_tab_Growth"))
+        click("tab_More"); waitTag("menu_Holdings")                        // More shows the list again, not the old sub screen
+    }
+
+    // ================================================================ the Property gate through the real app
+
+    @Test fun propertyIsListedWithABetaBadgeWhenAuthMeSaysEnabled() {
+        signIn(propertyBeta = true); launch(); openMore()
+        waitTag("menu_Property"); rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag("beta_badge"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun propertyIsNotListedWhenAuthMeSaysDisabled() {
+        routeEverything(me = fixture("me.json")); signIn(propertyBeta = false); launch(); openMore()
+        waitText("Change password"); assertFalse(tagged("menu_Property"))
+    }
+
+    @Test fun theFlagIsRefreshedFromTheServerWhenTheAppOpens() {
+        // Stored as off (e.g. signed in before an admin enabled it) but /auth/me says on: the row appears without signing in again.
+        signIn(propertyBeta = false); launch(); openMore()
+        waitTag("menu_Property", 10_000)
+        assertTrue(container.session.current.propertyBeta)
+    }
+
+    @Test fun theRowDisappearsWhenTheServerNowSaysDisabled() {
+        routeEverything(me = fixture("me.json"))
+        signIn(propertyBeta = true); launch(); openMore()
+        rule.waitUntil(10_000) { !tagged("menu_Property") }; assertFalse(container.session.current.propertyBeta)
+    }
+
+    @Test fun propertyScreenShows403StateIfTheServerRefusesAnEnabledLookingAccount() {
+        env.route("GET", "/api/property") { env.ok("""{"detail":"Property Beta is not enabled for your account."}""", 403) }
+        signIn(propertyBeta = true); launch(); openMore(); click("menu_Property")
+        waitTag("property_forbidden"); waitText("Property Beta is not enabled for your account.")
+    }
+
+    // ================================================================ misc app-level controls
+
+    @Test fun homeEyeButtonHidesBalancesAndMoreSwitchReflectsIt() {
+        signIn(false); launch(); waitTag("home_title"); waitTag("net_worth")
+        click("eye_toggle")
+        waitText("••••", sub = true)
+        assertTrue(container.session.hideBalances)
+        openMore(); rule.waitUntil(3_000) { tagged("toggle_hide") }
+        click("toggle_hide")                                                // turn it back off from More
+        rule.waitUntil(3_000) { !container.session.hideBalances }
+    }
+
+    @Test fun moreTogglesPersistTheirChoicesInTheSession() {
+        signIn(false); launch(); openMore()
+        click("toggle_colorblind"); rule.waitUntil(3_000) { container.session.colorBlindPalette }
+        click("toggle_colorblind"); rule.waitUntil(3_000) { !container.session.colorBlindPalette }
+        click("toggle_privacy"); rule.waitUntil(3_000) { !container.session.screenPrivacy }
+        click("toggle_privacy"); rule.waitUntil(3_000) { container.session.screenPrivacy }
+        click("toggle_notif"); rule.waitUntil(3_000) { !container.session.notificationsEnabled }
+        click("toggle_notif"); rule.waitUntil(3_000) { container.session.notificationsEnabled }
+    }
+}

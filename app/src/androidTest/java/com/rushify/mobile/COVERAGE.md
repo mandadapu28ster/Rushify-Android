@@ -1,0 +1,65 @@
+# Instrumented UI test coverage
+
+All tests here run on an emulator against an in-process MockWebServer (`DeviceEnv`). No live Rushify server and no external UK API is contacted.
+Run: `./gradlew :app:connectedDebugAndroidTest --offline` (or `scripts/emu.sh test-device`).
+
+Honesty note: Property and app navigation are mapped control by control. Older screens are mapped per test class (by screen and behaviour); I did not re-audit every
+single control of those older classes, so rows marked "by class" mean "covered by the named class's tests", not "every control verified".
+
+## Property (Beta): `PropertyUiTest` (51 tests)
+
+| Screen / control | Test(s) |
+|---|---|
+| More row shown only when flag true, green Beta badge (`menu_Property`, `beta_badge`) | propertyRowAndGreenBetaBadgeAreShownWhenTheServerFlagIsTrue |
+| Row hidden when flag false; admin role alone does not show it | propertyRowIsHiddenWhenTheServerFlagIsFalse, adminLabelAloneDoesNotShowPropertyUnlessTheServerSaysSo |
+| Row opens Property; gate follows session live | tappingThePropertyRowOpensTheProperty, gateFollowsTheSessionWhileTheScreenIsOpen |
+| Loading state | loadingStateShowsAMessageThenTheContent |
+| 403 not-enabled state (no data, no calls) | forbidden403ShowsTheNotEnabledMessageAndNoData |
+| 500 error + Try again | serverErrorShowsTryAgainAndRetryLoads |
+| Empty state + Add Your Home | emptyStateExplainsAndOffersAddYourHome |
+| Header, Beta badge, location subtitle | headerShowsTitleBetaBadgeAndTheActiveHomeLocation |
+| Four stat cards, UPRN banner, HPI month, UPRN not set | overviewShowsTheFourStatCardsWithTheServersNumbers, addressBannerShowsUprnAndHpiMonth, uprnNotSetIsExplained |
+| Sold record banner / absent; Sales history button, dialog, Close | landRegistrySoldRecordShows..., noSoldRecordMeansNoBanner..., salesHistoryButtonOpensTheDialog... |
+| Milestones achieved / not yet / next target | milestonesListEveryThreshold... |
+| Attribution (four parts) | attributionShowsAllFourPartsWithShares |
+| Hide-balances masking, chart hidden | hideBalancesMasksAmountsAndHidesTheChart |
+| View segments Historical / Projection / Overpayment | viewSelectorSwitchesBetween... |
+| Chart tap moves readout | tappingTheChartMovesTheReadout |
+| Overpayment presets 50/100/200/500, free input, zero, seeded from home | overpaymentPresetsAndTheAmountFieldDriveTheResults, contractOverpaymentLoadedFromTheHomeSeedsTheCalculator |
+| Home switcher chips (sets active + recalculates), Add Home (n/3) | homeChipsAreListed..., addHomeChipShowsTheCountAndOpensTheForm |
+| Portfolio toggle, totals, per-home rows, tap to switch | portfolioViewToggle..., tappingAHomeInThePortfolioSwitchesToIt |
+| 3-property cap (note, no form) | atThreeHomesAddIsRefusedWithTheCapMessageAndNoForm |
+| Sync to Dashboard success / failure / notifies dashboard | syncToDashboardPosts..., syncToDashboardFailureIsShown |
+| Sync Live Data; refresh failure keeps data | syncLiveDataRecalculatesTheActiveHome, refreshFailureKeepsTheLastData... |
+| Remove: dialog cancel / confirm, last home to empty state | removeAsksFirstCancel..., removingTheLastHomeLeavesTheEmptyState |
+| Settings form prefill, save body (id + fields), Cancel, back chevron, Remove in form | settingsOpensTheForm..., savingAnEditSends..., cancelAndTheBackChevron..., removeFromInsideTheForm... |
+| Add form defaults, validation (postcode, all limits), lookup (bad, ok, 429, 422, empty), address and UPRN pickers, auto-fill, type chips, interest-only switch, save (no id, switches to new home), server refusal keeps input | addFormStartsWith..., emptyPostcode..., everyServerLimit..., lookup* tests, soldRecordOffersAutoFill..., addressWithoutASoldRecord..., propertyTypeChips..., addingAHomePosts..., serverRefusalOnSave..., interestOnlySwitch... |
+
+## App shell and navigation: `AppNavigationUiTest` (22 tests, real MainActivity/AppRoot)
+
+Connect screen, plain-http confirm and its Cancel, sign-in button enablement, sign in, sign out, Change server; bottom tabs Home/Pulse/More; every More entry
+(Holdings, Sync, AI, Performance, Corporate, Connections, Add holding, Change password, Property) opens and its back returns; system back; leaving a sub screen via tab;
+Property gate through /auth/me (shown, hidden, refreshed from server both ways, 403 inside the screen); Home eye toggle and More hide switch; More toggles persist.
+
+## Older screens (by class)
+
+| Area | Class |
+|---|---|
+| Connect / login errors, lock, http warning, offline, quota/409/429 sync | UiFlowTest |
+| Holdings: groups, filters, closed lines, Monzo sections | HoldingsParityUiTest |
+| Symbol maps, Home alerts, admin reminders | Phase2UiTest |
+| Home sections, wealth, performance Growth/Benchmarks/Dividends | Phase3UiTest, NewScreensUiTest |
+| Pulse (radar, news, watchlists), Sync states, Connections, Change password | Phase4UiTest |
+| Holding write forms (edit, sell, remove, sector, add manual kinds) | Phase5UiTest |
+| Sync tab Monzo card | Phase6SyncTabUiTest |
+| Navigation tidy-up | Phase7NavigationUiTest |
+| Components, More design, lock screen, detail sheet | Phase8DesignUiTest |
+| Corporate actions, AI assistant | NewScreensUiTest |
+| Room cache | CacheDbTest |
+
+## NOT covered / not verified
+
+- No new dedicated gap-filling file was written: I did not audit and add tests for every control of the older screens (e.g. Lightyear card states, every Pulse watchlist control, every add_kind_* chip) beyond what the classes above already contain.
+- Biometric prompt, system notification permission sheet (granted via UiAutomation in navigation tests) and real OS back-gesture animation are not exercised.
+- Real server responses and external UK APIs (Land Registry, HPI, Chimnie) are not hit by the instrumented tests; that flow was checked manually on the emulator against the local server only.
+- Chart x-axis label crowding in the Historical view is cosmetic and untested.

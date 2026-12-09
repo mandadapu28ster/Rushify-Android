@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -392,7 +393,7 @@ private fun PropertyBody(vm: PropertyViewModel, s: PropertyUi, onDashboardSynced
         Spacer(Modifier.height(6.dp))
         res.milestones.all.forEach { ms ->
             val ok = propertyMilestoneAchieved(sum.currentLtv, ms.threshold)
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("milestone_${ms.threshold}"), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}.testTag("milestone_${ms.threshold}"), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (ok) RColors.Gain else RColors.Muted))
                 Spacer(Modifier.width(10.dp))
                 Text(ms.name, color = if (ok) RColors.Text else RColors.Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -553,7 +554,7 @@ private fun PropertyForm(vm: PropertyViewModel, fu: PropertyFormUi) {
             if (r.uprns.isNotEmpty()) PickerButton("pf_uprn_picker", "Choose matching UPRN", f.uprn, r.uprns, "pf_uprn_") { vm.pickUprn(r.uprns[it]) }
         }
         FieldE("Address line (or type your own)", f.addressLine, { v -> vm.edit { it.copy(addressLine = v) } }, "pf_address", fu.errors, "address")
-        FieldE("Ordnance Survey UPRN (optional)", f.uprn, { v -> vm.edit { it.copy(uprn = v) } }, "pf_uprn", fu.errors, "uprn", number = true)
+        FieldE("Ordnance Survey UPRN (optional)", f.uprn, { v -> vm.edit { it.copy(uprn = v) } }, "pf_uprn", fu.errors, "uprn", number = true, hint = "e.g. 100120012345")
         fu.sold?.let { sd ->
             Banner("Last sold ${PropertyFmt.gbp(sd.lastSoldPrice)} on ${PropertyFmt.date(sd.lastSoldDate)}", RColors.Accent, Modifier.testTag("pf_sold_record"))
             SecondaryButton(vm::autoFill, modifier = Modifier.fillMaxWidth().testTag("pf_autofill")) { Text("Auto-fill from Land Registry") }

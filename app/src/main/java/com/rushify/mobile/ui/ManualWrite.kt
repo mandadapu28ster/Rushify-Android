@@ -48,6 +48,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rushify.mobile.data.ApiError
 import com.rushify.mobile.data.ManualHoldingOut
+import com.rushify.mobile.data.PropertyItem
 import com.rushify.mobile.data.RushifyRepository
 import com.rushify.mobile.data.SymbolHit
 import com.rushify.mobile.data.SymbolQuote
@@ -74,8 +75,18 @@ class ManualViewModel(private val repo: RushifyRepository) : ViewModel() {
 
     fun clear() { ui.value = WriteUi() }
 
-    fun loadDetails() {
+    /** [fresh] forgets what was loaded before, so a form never opens on figures an earlier load held (e.g. a home value the Property page has changed since). */
+    fun loadDetails(fresh: Boolean = false) {
+        if (fresh) details.value = emptyMap()
         viewModelScope.launch { runCatching { repo.manualHoldings() }.onSuccess { l -> details.value = l.associateBy { it.id } } }
+    }
+
+    /** The tracked home behind a "PROP_<id>" line, used to pre-fill the opening date and amount a synced line does not have. Null for any other line or when it cannot be read. */
+    val linkedHome = MutableStateFlow<PropertyItem?>(null)
+    fun loadLinkedHome(symbol: String?) {
+        linkedHome.value = null
+        val key = ManualRules.linkedPropertyKey(symbol) ?: return
+        viewModelScope.launch { runCatching { repo.propertyList() }.onSuccess { l -> linkedHome.value = l.properties.firstOrNull { it.id == key } } }
     }
 
     /** Same as the web: wait 350 ms after typing, and only search from 2 characters. */
@@ -303,7 +314,7 @@ private fun SectorForm(t: DetailTarget, vm: ManualViewModel, done: () -> Unit, c
 @Composable
 private fun EditValuesForm(vm: ManualViewModel, id: Int, done: () -> Unit, cancel: () -> Unit) {
     val details by vm.details.collectAsState()
-    LaunchedEffect(Unit) { vm.loadDetails() }
+    LaunchedEffect(Unit) { vm.loadDetails(fresh = true) }
     val m = details[id]
     if (m == null) { FormFrame("Edit values", vm) { Muted("Loading…"); TextButton(cancel, modifier = Modifier.testTag("form_cancel")) { Text("Cancel") } }; return }
     val exited = m.exitDate != null
@@ -311,7 +322,20 @@ private fun EditValuesForm(vm: ManualViewModel, id: Int, done: () -> Unit, cance
     var mode by remember(m.id) { mutableStateOf("update") }
     var updateDate by remember(m.id) { mutableStateOf("") }
     var chart by remember(m.id) { mutableStateOf(m.showOnWealthChart ?: true) }
+    // A line synced from the Property page has no opening date or amount, and the server refuses a save without them: offer the home's purchase date and deposit.
+    val linked by vm.linkedHome.collectAsState()
+    var prefilled by remember(m.id) { mutableStateOf(false) }
+    LaunchedEffect(m.id) { vm.loadLinkedHome(m.symbol) }
+    LaunchedEffect(linked) {
+        val h = linked ?: return@LaunchedEffect
+        if (exited) return@LaunchedEffect
+        val (d, v) = ManualRules.linkedDefaults(h, vm.today())
+        val nf = f.copy(openedDate = f.openedDate.ifBlank { d }, openingValue = f.openingValue.ifBlank { v })
+        if (nf != f) { f = nf; prefilled = true }
+    }
     FormFrame(if (exited) "Wealth chart settings" else "Edit values", vm) {
+        if (ManualRules.linkedPropertyKey(m.symbol) != null) Muted(ManualRules.LINKED_NOTE, Modifier.testTag("linked_property_note"))
+        if (prefilled) Muted(ManualRules.LINKED_PREFILL_NOTE, Modifier.testTag("linked_prefill_note"))
         if (exited) Banner("This line is closed (${m.exitDate}). Only notes, currency and the wealth chart setting can change.", RColors.Warn)
         if (!exited) {
             KindFields(f, { f = it }, "f_")

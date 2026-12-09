@@ -39,11 +39,65 @@ typealias Dec = @Serializable(with = BigDecimalSerializer::class) BigDecimal
 @Serializable
 data class Health(val status: String = "", val app: String = "", val version: String = "", @SerialName("git_sha") val gitSha: String? = null)
 
+/** `client=mobile` asks the server for a short access token plus a rotating refresh token (without it: the old 7-day token). */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class LoginRequest(val username: String, val password: String)
+data class LoginRequest(
+    val username: String,
+    val password: String,
+    @EncodeDefault val client: String = "mobile",
+    @SerialName("device_name") @EncodeDefault val deviceName: String = DeviceInfo.name(),
+    @EncodeDefault val platform: String = "android",
+)
+
+/** The device label shown in "Signed-in devices", e.g. "Google Pixel 10 (Android 16)". Never throws (Build fields are null in JVM unit tests). */
+object DeviceInfo {
+    fun name(
+        manufacturer: String? = runCatching { android.os.Build.MANUFACTURER }.getOrNull(),
+        model: String? = runCatching { android.os.Build.MODEL }.getOrNull(),
+        release: String? = runCatching { android.os.Build.VERSION.RELEASE }.getOrNull(),
+    ): String {
+        val m = manufacturer?.trim().orEmpty().replaceFirstChar { it.uppercase() }
+        val d = model?.trim().orEmpty()
+        val device = when {
+            d.isEmpty() -> m
+            m.isEmpty() || d.startsWith(m, ignoreCase = true) -> d.replaceFirstChar { it.uppercase() }
+            else -> "$m $d"
+        }.ifEmpty { "Android device" }
+        val v = release?.trim().orEmpty()
+        return (if (v.isEmpty()) device else "$device (Android $v)").take(80)
+    }
+}
+
+/** Login and refresh share this shape. Refresh fields are absent for a legacy (non-mobile) login. */
+@Serializable
+data class TokenResponse(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("token_type") val tokenType: String = "bearer",
+    @SerialName("expires_in") val expiresIn: Long? = null,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    @SerialName("refresh_expires_at") val refreshExpiresAt: String? = null,
+    @SerialName("session_expires_at") val sessionExpiresAt: String? = null,
+) {
+    /** Keeps the secrets out of logs and crash reports. */
+    override fun toString() = "TokenResponse(expiresIn=$expiresIn, refreshExpiresAt=$refreshExpiresAt, sessionExpiresAt=$sessionExpiresAt)"
+}
+
+@Serializable data class RefreshRequest(@SerialName("refresh_token") val refreshToken: String) { override fun toString() = "RefreshRequest()" }
+@Serializable data class LogoutRequest(@SerialName("refresh_token") val refreshToken: String) { override fun toString() = "LogoutRequest()" }
 
 @Serializable
-data class TokenResponse(@SerialName("access_token") val accessToken: String, @SerialName("token_type") val tokenType: String = "bearer")
+data class DeviceItem(
+    val id: String,
+    @SerialName("device_name") val deviceName: String = "",
+    val platform: String = "",
+    @SerialName("signed_in_at") val signedInAt: String? = null,
+    @SerialName("last_used_at") val lastUsedAt: String? = null,
+    @SerialName("session_expires_at") val sessionExpiresAt: String? = null,
+    val current: Boolean = false,
+)
+
+@Serializable data class DeviceList(val devices: List<DeviceItem> = emptyList())
 
 @Serializable
 data class Me(
@@ -53,6 +107,8 @@ data class Me(
     val role: String = "user",
     @SerialName("base_currency") val baseCurrency: String = "GBP",
     @SerialName("snaptrade_configured") val snaptradeConfigured: Boolean = false,
+    /** Server-side gate for the Property (Beta) screens; already true for admins. */
+    @SerialName("property_beta_enabled") val propertyBetaEnabled: Boolean = false,
 )
 
 @Serializable
@@ -694,3 +750,203 @@ data class ManualWealthSeries(
     @SerialName("min_hold_days_for_chart") val minHoldDaysForChart: Int = 365,
     val assets: List<WealthAsset> = emptyList(),
 )
+
+
+// ---- Property (Beta): GET/POST /property, /property/calculate, /property/lookup/{postcode}, /property/{id}/sync-dashboard ----
+
+/** One tracked home. Every field is sent even when equal to its default here: the server has different defaults (e.g. deposit 60000). `id` is null when creating (the server assigns home_1..home_3). Money fields are plain JSON numbers on the server. */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class PropertyItem(
+    val id: String? = null,
+    @EncodeDefault val name: String = "",
+    val postcode: String = "",
+    @EncodeDefault @SerialName("address_line") val addressLine: String = "",
+    val uprn: String? = null,
+    @EncodeDefault @SerialName("property_type") val propertyType: String = "semi-detached",
+    @EncodeDefault @SerialName("purchase_price") val purchasePrice: Double = 0.0,
+    /** "YYYY-MM". */
+    @EncodeDefault @SerialName("purchase_date") val purchaseDate: String = "",
+    @EncodeDefault val deposit: Double = 0.0,
+    @EncodeDefault @SerialName("mortgage_term_years") val mortgageTermYears: Int = 25,
+    @EncodeDefault @SerialName("annual_interest_rate") val annualInterestRate: Double = 4.5,
+    @EncodeDefault @SerialName("monthly_overpayment") val monthlyOverpayment: Double = 0.0,
+    @EncodeDefault @SerialName("is_interest_only") val isInterestOnly: Boolean = false,
+    @SerialName("chimnie_api_key") val chimnieApiKey: String? = null,
+)
+
+@Serializable
+data class PropertyList(
+    @SerialName("active_property_id") val activePropertyId: String? = null,
+    val properties: List<PropertyItem> = emptyList(),
+)
+
+@Serializable data class PropertyActiveRequest(@SerialName("active_property_id") val activePropertyId: String)
+@Serializable data class PropertyCalcRequest(@SerialName("property_id") val propertyId: String? = null)
+
+@Serializable
+data class PropertyLocation(val district: String = "", val region: String = "", @SerialName("gss_code") val gssCode: String = "", val postcode: String = "")
+
+@Serializable
+data class PropertyHpiMeta(
+    @SerialName("region_name") val regionName: String = "",
+    @SerialName("latest_month") val latestMonth: String? = null,
+    @SerialName("latest_hpi") val latestHpi: Double? = null,
+    @SerialName("earliest_month") val earliestMonth: String? = null,
+)
+
+@Serializable
+data class PropertySale(
+    val price: Double = 0.0, val date: String = "", @SerialName("property_type") val propertyType: String? = null,
+    val tenure: String? = null, @SerialName("new_build") val newBuild: Boolean = false,
+)
+
+@Serializable
+data class PropertySalesRecord(
+    @SerialName("has_record") val hasRecord: Boolean = false,
+    @SerialName("matched_address") val matchedAddress: String? = null,
+    @SerialName("last_sold_price") val lastSoldPrice: Double? = null,
+    @SerialName("last_sold_date") val lastSoldDate: String? = null,
+    @SerialName("property_type") val propertyType: String? = null,
+    val tenure: String? = null,
+    @SerialName("new_build") val newBuild: Boolean = false,
+    @SerialName("capital_growth_since_last_sale") val capitalGrowthSinceLastSale: Double? = null,
+    @SerialName("capital_growth_since_last_sale_pct") val capitalGrowthSinceLastSalePct: Double? = null,
+    @SerialName("sales_history") val salesHistory: List<PropertySale> = emptyList(),
+)
+
+@Serializable
+data class PropertySummary(
+    @SerialName("purchase_price") val purchasePrice: Double = 0.0,
+    @SerialName("purchase_date") val purchaseDate: String = "",
+    val deposit: Double = 0.0,
+    @SerialName("initial_loan") val initialLoan: Double = 0.0,
+    @SerialName("current_valuation") val currentValuation: Double = 0.0,
+    @SerialName("valuation_source") val valuationSource: String = "",
+    @SerialName("valuation_change_gbp") val valuationChangeGbp: Double = 0.0,
+    @SerialName("valuation_change_pct") val valuationChangePct: Double = 0.0,
+    @SerialName("current_mortgage_balance") val currentMortgageBalance: Double = 0.0,
+    @SerialName("principal_paid_off") val principalPaidOff: Double = 0.0,
+    @SerialName("interest_paid_to_date") val interestPaidToDate: Double = 0.0,
+    @SerialName("current_equity") val currentEquity: Double = 0.0,
+    @SerialName("net_equity_gain") val netEquityGain: Double = 0.0,
+    @SerialName("current_ltv") val currentLtv: Double = 0.0,
+    @SerialName("initial_ltv") val initialLtv: Double = 0.0,
+    @SerialName("monthly_payment") val monthlyPayment: Double = 0.0,
+    @SerialName("monthly_overpayment") val monthlyOverpayment: Double = 0.0,
+    @SerialName("total_monthly_payment") val totalMonthlyPayment: Double = 0.0,
+    @SerialName("months_elapsed") val monthsElapsed: Int = 0,
+    @SerialName("months_remaining") val monthsRemaining: Int = 0,
+)
+
+@Serializable
+data class PropertyBreakdown(
+    @SerialName("capital_growth") val capitalGrowth: Double = 0.0,
+    @SerialName("principal_reduction") val principalReduction: Double = 0.0,
+    @SerialName("initial_deposit") val initialDeposit: Double = 0.0,
+    @SerialName("interest_paid") val interestPaid: Double = 0.0,
+)
+
+@Serializable data class PropertyMilestone(val threshold: Int = 0, val name: String = "", val achieved: Boolean = false)
+@Serializable data class PropertyNextMilestone(val name: String = "", val threshold: Int = 0, @SerialName("reduction_needed_gbp") val reductionNeededGbp: Double = 0.0)
+@Serializable data class PropertyMilestones(val all: List<PropertyMilestone> = emptyList(), val next: PropertyNextMilestone? = null)
+
+@Serializable
+data class PropertyPoint(
+    val date: String = "", val valuation: Double = 0.0,
+    @SerialName("mortgage_balance") val mortgageBalance: Double = 0.0, val equity: Double = 0.0, val ltv: Double = 0.0,
+)
+
+@Serializable
+data class PropertyOverpaymentStep(
+    val date: String = "", val valuation: Double = 0.0,
+    @SerialName("standard_balance") val standardBalance: Double = 0.0, @SerialName("overpaid_balance") val overpaidBalance: Double = 0.0,
+    @SerialName("standard_equity") val standardEquity: Double = 0.0, @SerialName("overpaid_equity") val overpaidEquity: Double = 0.0,
+)
+
+@Serializable
+data class PropertyOverpaymentImpact(
+    @SerialName("effective_overpayment") val effectiveOverpayment: Double = 0.0,
+    @SerialName("standard_months_to_payoff") val standardMonthsToPayoff: Int = 0,
+    @SerialName("standard_payoff_date") val standardPayoffDate: String = "N/A",
+    @SerialName("overpayment_months_to_payoff") val overpaymentMonthsToPayoff: Int = 0,
+    @SerialName("overpayment_payoff_date") val overpaymentPayoffDate: String = "N/A",
+    @SerialName("months_saved") val monthsSaved: Int = 0,
+    @SerialName("years_saved") val yearsSaved: Int = 0,
+    @SerialName("remaining_months_saved") val remainingMonthsSaved: Int = 0,
+    @SerialName("interest_saved") val interestSaved: Double = 0.0,
+    val timeline: List<PropertyOverpaymentStep> = emptyList(),
+)
+
+@Serializable
+data class PropertyResults(
+    val summary: PropertySummary = PropertySummary(),
+    val breakdown: PropertyBreakdown = PropertyBreakdown(),
+    val milestones: PropertyMilestones = PropertyMilestones(),
+    @SerialName("time_series") val timeSeries: List<PropertyPoint> = emptyList(),
+    val projections: List<PropertyPoint> = emptyList(),
+    @SerialName("overpayment_impact") val overpaymentImpact: PropertyOverpaymentImpact? = null,
+)
+
+@Serializable
+data class PropertyPortfolioItem(
+    val id: String = "", val name: String = "", val postcode: String = "", val uprn: String? = null,
+    val valuation: Double = 0.0, val mortgage: Double = 0.0, val equity: Double = 0.0, val ltv: Double = 0.0,
+)
+
+@Serializable
+data class PropertyPortfolio(
+    @SerialName("property_count") val propertyCount: Int = 0,
+    @SerialName("max_properties") val maxProperties: Int = 3,
+    @SerialName("total_valuation") val totalValuation: Double = 0.0,
+    @SerialName("total_mortgage") val totalMortgage: Double = 0.0,
+    @SerialName("total_equity") val totalEquity: Double = 0.0,
+    @SerialName("portfolio_ltv") val portfolioLtv: Double = 0.0,
+    val items: List<PropertyPortfolioItem> = emptyList(),
+)
+
+/** POST /property/calculate. With no tracked homes `hasProperties` is false and property/results are null. */
+@Serializable
+data class PropertyCalc(
+    val success: Boolean = true,
+    @SerialName("has_properties") val hasProperties: Boolean = false,
+    @SerialName("active_property_id") val activePropertyId: String? = null,
+    val property: PropertyItem? = null,
+    val location: PropertyLocation? = null,
+    @SerialName("hpi_meta") val hpiMeta: PropertyHpiMeta? = null,
+    @SerialName("sales_record") val salesRecord: PropertySalesRecord? = null,
+    val results: PropertyResults? = null,
+    val portfolio: PropertyPortfolio = PropertyPortfolio(),
+)
+
+/** One Land Registry address entry from the postcode lookup (keyed by address text in `property_details`). */
+@Serializable
+data class PropertyAddressDetail(
+    val address: String = "", val paon: String? = null, val saon: String? = null, val street: String? = null,
+    @SerialName("last_sold_price") val lastSoldPrice: Double? = null,
+    @SerialName("last_sold_date") val lastSoldDate: String? = null,
+    @SerialName("property_type") val propertyType: String? = null,
+    val tenure: String? = null,
+    @SerialName("new_build") val newBuild: Boolean = false,
+    @SerialName("sales_history") val salesHistory: List<PropertySale> = emptyList(),
+)
+
+@Serializable data class PropertyDistrictInfo(val district: String? = null, val region: String? = null, @SerialName("uprn_count") val uprnCount: Int = 0)
+
+@Serializable
+data class PropertyLookup(
+    val success: Boolean = false, val error: String? = null, val postcode: String = "",
+    val addresses: List<String> = emptyList(),
+    @SerialName("property_details") val propertyDetails: Map<String, PropertyAddressDetail> = emptyMap(),
+    val uprns: List<String> = emptyList(),
+    @SerialName("district_info") val districtInfo: PropertyDistrictInfo? = null,
+)
+
+@Serializable
+data class PropertyDashboardSync(
+    val success: Boolean = true, val message: String = "", @SerialName("property_id") val propertyId: String = "",
+    val valuation: Double = 0.0, @SerialName("mortgage_balance") val mortgageBalance: Double = 0.0, @SerialName("net_equity") val netEquity: Double = 0.0,
+)
+
+/** POST /property/active. */
+@Serializable data class PropertyActiveResult(val success: Boolean = true, @SerialName("active_property_id") val activePropertyId: String? = null)

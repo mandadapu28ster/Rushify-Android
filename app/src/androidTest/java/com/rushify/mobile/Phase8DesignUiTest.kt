@@ -54,6 +54,8 @@ class Phase8DesignUiTest {
     private fun has(t: String, sub: Boolean = false) = rule.onAllNodesWithText(t, substring = sub).fetchSemanticsNodes().isNotEmpty()
     private fun waitText(t: String, sub: Boolean = false) = rule.waitUntil(10_000) { has(t, sub) }
     private fun tagged(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    /** Merged tests run several independent checks on one screen: a failure is rethrown naming the section (the control or panel). */
+    private fun <T> section(name: String, block: () -> T): T = try { block() } catch (t: Throwable) { throw AssertionError("[$name] ${t.message}", t) }
     private fun click(tag: String) { rule.waitUntil(10_000) { tagged(tag) }; val node = rule.onNodeWithTag(tag, useUnmergedTree = true); runCatching { node.performScrollTo() }; node.performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
 
     // ---------------------------------------------------------------- components
@@ -97,47 +99,31 @@ class Phase8DesignUiTest {
         rule.setContent { RushifyTheme { MoreScreen(env.session, false, {}, privacy, onPrivacy, bio, true, {}, true, {}, {}, onOpen, 0, colorBlind, onColorBlind, timeout, onTimeout) } }
     }
 
-    @Test fun morePrivacyCardHasTheIosToggles() {
-        more()
-        waitText("Privacy & security"); waitText("Hide balances"); waitText("Colour-blind friendly"); waitText("Blue and orange instead of green and red")
-        waitText("Hide in app switcher"); waitText("Cover the screen when you leave the app")
-        assertTrue(tagged("toggle_colorblind") && tagged("toggle_privacy") && tagged("toggle_hide") && tagged("toggle_bio"))
-    }
-
-    @Test fun colourBlindToggleReportsItsNewValue() {
-        var seen: Boolean? = null
-        more(onColorBlind = { seen = it })
-        click("toggle_colorblind"); rule.waitUntil(3_000) { seen == true }
-    }
-
-    @Test fun hideInAppSwitcherToggleReportsItsNewValue() {
-        var seen: Boolean? = null
-        more(privacy = true, onPrivacy = { seen = it })
-        click("toggle_privacy"); rule.waitUntil(3_000) { seen == false }
+    @Test fun morePrivacyCardTogglesLockTimeoutDestinationsAndFooter() {
+        var colorBlind: Boolean? = null; var privacy: Boolean? = null; var picked: Int? = null; var opened: Dest? = null
+        more(bio = true, timeout = 60, privacy = true, onColorBlind = { colorBlind = it }, onPrivacy = { privacy = it }, onTimeout = { picked = it }, onOpen = { opened = it })
+        section("privacy card has the iOS toggles") {
+            waitText("Privacy & security"); waitText("Hide balances"); waitText("Colour-blind friendly"); waitText("Blue and orange instead of green and red")
+            waitText("Hide in app switcher"); waitText("Cover the screen when you leave the app")
+            assertTrue(tagged("toggle_colorblind") && tagged("toggle_privacy") && tagged("toggle_hide") && tagged("toggle_bio"))
+        }
+        section("footer shows the app version and Sign out") { waitText("Rushify for Android", sub = true); waitText("Sign out"); assertTrue(tagged("version_footer")) }
+        section("colour-blind toggle reports its new value") { click("toggle_colorblind"); rule.waitUntil(3_000) { colorBlind == true } }
+        section("hide-in-app-switcher toggle reports its new value") { click("toggle_privacy"); rule.waitUntil(3_000) { privacy == false } }
+        section("every destination has a tile and Performance opens") {
+            waitText("Holdings"); waitText("Sync"); waitText("AI assistant"); waitText("Performance & income")
+            click("menu_Performance"); rule.waitUntil(3_000) { opened == Dest.Performance }
+        }
+        section("lock timeout choices are offered and reported") {
+            waitText("After 1 minute")
+            click("lock_timeout")
+            listOf("Immediately", "After 5 minutes", "After 15 minutes").forEach { waitText(it) }
+            click("lock_900"); rule.waitUntil(3_000) { picked == 900 }
+        }
     }
 
     @Test fun lockTimeoutRowOnlyAppearsWhileTheLockIsOnAndOffersTheFourChoices() {
         more(bio = false); waitText("Privacy & security"); assertFalse(tagged("lock_timeout"))
-    }
-
-    @Test fun lockTimeoutChoicesAreOfferedAndReported() {
-        var picked: Int? = null
-        more(bio = true, timeout = 60, onTimeout = { picked = it })
-        waitText("After 1 minute")
-        click("lock_timeout")
-        listOf("Immediately", "After 5 minutes", "After 15 minutes").forEach { waitText(it) }
-        click("lock_900"); rule.waitUntil(3_000) { picked == 900 }
-    }
-
-    @Test fun moreListsEveryDestinationWithATile() {
-        var opened: Dest? = null
-        more(onOpen = { opened = it })
-        waitText("Holdings"); waitText("Sync"); waitText("AI assistant"); waitText("Performance & income")
-        click("menu_Performance"); rule.waitUntil(3_000) { opened == Dest.Performance }
-    }
-
-    @Test fun moreFooterShowsTheAppVersionAndSignOut() {
-        more(); waitText("Rushify for Android", sub = true); waitText("Sign out"); assertTrue(tagged("version_footer"))
     }
 
     // ---------------------------------------------------------------- lock screen

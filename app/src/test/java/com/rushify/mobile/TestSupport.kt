@@ -41,6 +41,8 @@ class TestEnv(timeoutSec: Long = 3) {
     val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
     /** Full request paths including the query string. */
     val fullPaths = java.util.concurrent.CopyOnWriteArrayList<String>()
+    /** Every non-GET request as "METHOD /path <body>", for asserting exactly what was sent. */
+    val written = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** Path-based routing for flows that make several calls (replaces the FIFO queue). */
     fun route(method: String, path: String, handler: () -> MockResponse) {
@@ -49,6 +51,7 @@ class TestEnv(timeoutSec: Long = 3) {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += "${request.method} ${request.path!!.substringBefore('?')}"
                 fullPaths += request.path!!
+                if (request.method != "GET") written += "${request.method} ${request.path!!.substringBefore('?')} ${request.body.clone().readUtf8()}"
                 return routes["${request.method} ${request.path!!.substringBefore('?')}"]?.invoke() ?: MockResponse().setResponseCode(404)
             }
         }

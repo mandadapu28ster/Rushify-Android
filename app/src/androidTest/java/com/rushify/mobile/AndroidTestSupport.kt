@@ -24,7 +24,8 @@ class DeviceEnv {
     val server = MockWebServer().apply { start() }
     val session = SessionManager(MemoryKeyValueStore())
     val db: CacheDb = Room.inMemoryDatabaseBuilder(context, CacheDb::class.java).allowMainThreadQueries().build()
-    val repo = RushifyRepository(Network.api(session, Network.client(session, 3)), session, db.dao())
+    private val client = Network.client(session, 3)
+    val repo = RushifyRepository(Network.api(session, client), session, db.dao())
     val baseUrl: String get() = server.url("/").toString().trimEnd('/')
     private val routes = ConcurrentHashMap<String, (String) -> MockResponse>()
     val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -60,14 +61,15 @@ class DeviceEnv {
      * under them throws on a background coroutine and takes down the whole instrumentation process, so let requests go quiet first.
      */
     private fun settle() {
+        // Adaptive: done as soon as nothing is in flight and no new request has arrived for two 50 ms polls (cap 3 s).
         var last = -1; var stable = 0
         val end = System.currentTimeMillis() + 3_000
-        while (System.currentTimeMillis() < end && stable < 3) {
+        while (System.currentTimeMillis() < end && stable < 2) {
             val n = requests.size
-            if (n == last) stable++ else { stable = 0; last = n }
-            Thread.sleep(100)
+            if (n == last && client.dispatcher.runningCallsCount() == 0) stable++ else { stable = 0; last = n }
+            Thread.sleep(50)
         }
-        Thread.sleep(150)   // the cache write that follows the last response
+        Thread.sleep(100)   // the cache write that follows the last response
     }
 
     fun close() { settle(); server.shutdown(); db.close() }

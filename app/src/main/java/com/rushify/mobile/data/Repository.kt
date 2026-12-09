@@ -57,6 +57,24 @@ class RushifyRepository(
 
     suspend fun wipeCache() = dao.clear()
 
+    /**
+     * Sign out: best-effort server-side revoke of this device's refresh token (short timeout, any failure ignored),
+     * then clear local state regardless so a dead network can never keep the user signed in.
+     */
+    suspend fun signOut() {
+        val rt = session.current.refreshToken
+        if (rt != null) {
+            try { kotlinx.coroutines.withTimeoutOrNull(5_000) { api.logout(LogoutRequest(rt)) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Throwable) { /* best effort */ }
+        }
+        session.logout()
+        wipeCache()
+    }
+
+    suspend fun devices(): List<DeviceItem> = call(retries = READ_RETRIES) { api.devices() }.devices
+    suspend fun revokeDevice(id: String) = call { api.revokeDevice(id) }
+
     suspend fun dashboardCached() = cached("dashboard", Dashboard.serializer())
     suspend fun dashboard() = refresh("dashboard", Dashboard.serializer(), isEmpty = { it.rows.isEmpty() && it.netWorthTotalBase == null }) { api.dashboard() }
 
@@ -118,6 +136,15 @@ class RushifyRepository(
         if (!r.isSuccessful) throw retrofit2.HttpException(r)
         r.body()
     }
+
+    // Property (Beta): live, never cached (valuations come from external UK data sources and the server rate-limits lookups).
+    suspend fun propertyList(): PropertyList = call(retries = READ_RETRIES) { api.propertyList() }
+    suspend fun propertySave(p: PropertyItem): PropertyList = call { api.propertySave(p) }
+    suspend fun propertySetActive(id: String) { call { api.propertySetActive(PropertyActiveRequest(id)) } }
+    suspend fun propertyDelete(id: String): PropertyList = call { api.propertyDelete(id) }
+    suspend fun propertyLookup(postcode: String): PropertyLookup = call { api.propertyLookup(postcode) }
+    suspend fun propertyCalculate(id: String?): PropertyCalc = call { api.propertyCalculate(PropertyCalcRequest(id)) }
+    suspend fun propertySyncDashboard(id: String): PropertyDashboardSync = call { api.propertySyncDashboard(id) }
 
     suspend fun corporateCached() = cached("corporate", corporateSer)
     suspend fun corporate() = refresh("corporate", corporateSer) { api.corporateActions() }

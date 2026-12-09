@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,5 +118,28 @@ class ContractFixturesTest {
         AppJson.decodeFromString(LightyearStatus.serializer(), File(dir, "lightyear_status.json").readText())
         AppJson.decodeFromString(LightyearSyncResult.serializer(), File(dir, "lightyear_sync.json").readText())
         assertEquals(3, AppJson.decodeFromString(Rollups.serializer(), File(dir, "lightyear_rollups.json").readText()).accounts.size)
+    }
+
+    @Test fun propertyFixturesDecodeAndNoNullReachesNonNullableFields() {
+        val dir = File(checkNotNull(javaClass.classLoader.getResource("fixtures")).toURI())
+        val cases: Map<String, kotlinx.serialization.KSerializer<*>> = mapOf(
+            "property_list" to PropertyList.serializer(), "property_calc" to PropertyCalc.serializer(), "property_calc_empty" to PropertyCalc.serializer(),
+            "property_lookup" to PropertyLookup.serializer(), "property_sync_dashboard" to PropertyDashboardSync.serializer(), "property_active" to PropertyActiveResult.serializer(),
+            "me_property_beta" to Me.serializer(),
+        )
+        val bad = sortedSetOf<String>(); val extra = sortedSetOf<String>()
+        for ((name, ser) in cases) {
+            val text = File(dir, "$name.json").readText()
+            AppJson.decodeFromString(ser, text)
+            walk(ser.descriptor, Json.parseToJsonElement(text), name, extra, bad)
+        }
+        // property_calc_empty legitimately holds nulls for nullable fields only; every server key must be modelled.
+        assertTrue("nulls for non-nullable fields: $bad", bad.isEmpty())
+        assertTrue("server keys the app does not model: $extra", extra.isEmpty())
+        val calc = AppJson.decodeFromString(PropertyCalc.serializer(), File(dir, "property_calc.json").readText())
+        assertEquals(2, calc.portfolio.propertyCount); assertEquals(5, calc.results!!.milestones.all.size); assertEquals(60, calc.results!!.projections.size)
+        assertTrue(AppJson.decodeFromString(Me.serializer(), File(dir, "me_property_beta.json").readText()).propertyBetaEnabled)
+        assertFalse(AppJson.decodeFromString(Me.serializer(), File(dir, "me.json").readText()).propertyBetaEnabled)
+        assertFalse(AppJson.decodeFromString(PropertyCalc.serializer(), File(dir, "property_calc_empty.json").readText()).hasProperties)
     }
 }

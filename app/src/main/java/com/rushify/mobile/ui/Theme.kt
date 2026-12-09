@@ -48,7 +48,7 @@ object RColors {
 /** Tint of each More-menu section: the icon colour, and the same colour at 16% behind it. */
 object RTint {
     val Holdings = Color(0xFF5AA9FF); val Sync = Color(0xFF7DD3FC); val Ai = Color(0xFFA78BFA); val Performance = Color(0xFFF5B84B)
-    val Corporate = Color(0xFF818CF8); val Connections = Color(0xFF94A3B8); val AddHolding = Color(0xFFF472B6); val Password = Color(0xFFFB923C)
+    val Corporate = Color(0xFF818CF8); val Connections = Color(0xFF94A3B8); val AddHolding = Color(0xFFF472B6); val Password = Color(0xFFFB923C); val Property = Color(0xFF34D399)
 }
 
 val Mono = FontFamily.Monospace

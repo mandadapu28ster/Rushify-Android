@@ -50,6 +50,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewModelScope
 import com.rushify.mobile.AppContainer
 import com.rushify.mobile.MainActivity
+import com.rushify.mobile.data.ApiError
 import kotlinx.coroutines.launch
 
 private enum class Tab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
@@ -79,6 +80,8 @@ private fun factory(c: AppContainer) = object : ViewModelProvider.Factory {
         TickerMapsViewModel::class.java -> TickerMapsViewModel(c.repo)
         AiViewModel::class.java -> AiViewModel(c.repo)
         ManualViewModel::class.java -> ManualViewModel(c.repo)
+        PropertyViewModel::class.java -> PropertyViewModel(c.repo)
+        DevicesViewModel::class.java -> DevicesViewModel(c.repo)
         else -> error("Unknown ViewModel $modelClass")
     } as T
 }
@@ -119,6 +122,8 @@ fun AppRoot(container: AppContainer, activity: FragmentActivity) {
                 Lifecycle.Event.ON_START -> {
                     if (LockRules.shouldLock(bio, session.current.loggedIn, locked, backgroundedAt[0], android.os.SystemClock.elapsedRealtime(), lockTimeout)) locked = true
                     backgroundedAt[0] = 0L
+                    // Foreground / cold start: renew the session now if the access token is expired or about to be.
+                    scope.launch { container.refresher.refreshIfNeeded() }
                 }
                 else -> {}
             }
@@ -143,14 +148,14 @@ fun AppRoot(container: AppContainer, activity: FragmentActivity) {
                 st.serverUrl == null -> ConnectScreen(auth, "")
                 !st.loggedIn -> { LaunchedEffect(st.serverUrl) { auth.loadHealth() }; LoginScreen(auth, st.serverUrl!!, st.expired) }
                 locked && bio -> LockScreen(lockFailed, ::prompt)
-                else -> MainScaffold(f, container, st.cleartext, st.cacheScope, st.isAdmin,
+                else -> MainScaffold(f, container, st.cleartext, st.cacheScope, st.isAdmin, st.propertyBeta,
                     hide, { hide = it; session.hideBalances = it },
                     privacy, { privacy = it; session.screenPrivacy = it },
                     bio, bioAvailable, { bio = it; session.biometricLock = it },
                     notif, { notif = it; session.notificationsEnabled = it },
                     colorBlind, { colorBlind = it; session.colorBlindPalette = it },
                     lockTimeout, { lockTimeout = it; session.lockTimeoutSec = it },
-                    onLogout = { scope.launch { session.logout(); container.repo.wipeCache() } })
+                    onLogout = { scope.launch { container.repo.signOut() } })
             }
         }
     }
@@ -158,7 +163,7 @@ fun AppRoot(container: AppContainer, activity: FragmentActivity) {
 
 @Composable
 private fun MainScaffold(
-    f: ViewModelProvider.Factory, container: AppContainer, cleartext: Boolean, scopeKey: String, isAdmin: Boolean,
+    f: ViewModelProvider.Factory, container: AppContainer, cleartext: Boolean, scopeKey: String, isAdmin: Boolean, propertyBeta: Boolean,
     hide: Boolean, onHide: (Boolean) -> Unit, privacy: Boolean, onPrivacy: (Boolean) -> Unit,
     bio: Boolean, bioAvailable: Boolean, onBio: (Boolean) -> Unit, notif: Boolean, onNotif: (Boolean) -> Unit,
     colorBlind: Boolean, onColorBlind: (Boolean) -> Unit, lockTimeout: Int, onLockTimeout: (Int) -> Unit,
@@ -186,6 +191,8 @@ private fun MainScaffold(
     val maps: TickerMapsViewModel = viewModel(key = "$scopeKey/maps", factory = f)
     val ai: AiViewModel = viewModel(key = "$scopeKey/ai", factory = f)
     val manual: ManualViewModel = viewModel(key = "$scopeKey/manual", factory = f)
+    val property: PropertyViewModel = viewModel(key = "$scopeKey/property", factory = f)
+    val devices: DevicesViewModel = viewModel(key = "$scopeKey/devices", factory = f)
     // After a write: everything computed from holdings is stale (the server has already dropped its own caches).
     val onWritten = { dashboard.refresh(); rollups.refresh(); wealth.refresh(); growth.refresh(); equity.refresh() }
     var dest by rememberSaveable { mutableStateOf<String?>(null) }
@@ -194,6 +201,11 @@ private fun MainScaffold(
     val dashState by dashboard.state.collectAsState()
     LaunchedEffect(Unit) { corporate.load() }
     // Like the web: when the app opens, refresh Monzo if the server says its last sync is older than 6 hours.
+    // The beta flag can change on the server after sign-in (an admin switches it on or off): re-read it when the app opens.
+    var serverHealth by remember(scopeKey) { mutableStateOf<com.rushify.mobile.data.Health?>(null) }
+    var healthChecked by remember(scopeKey) { mutableStateOf(false) }
+    LaunchedEffect(scopeKey) { try { serverHealth = container.repo.call { container.repo.api.health() } } catch (_: ApiError) {} finally { healthChecked = true } }
+    LaunchedEffect(scopeKey) { try { container.session.setPropertyBeta(container.repo.call { container.repo.api.me() }.propertyBetaEnabled) } catch (_: ApiError) {} }
     LaunchedEffect(scopeKey) { if (container.repo.monzoRefreshIfStale()) { dashboard.refresh(); rollups.refresh(); monzo.refresh() } }
     val passwordUi by password.ui.collectAsState()
     LaunchedEffect(passwordUi.done) { if (passwordUi.done) { kotlinx.coroutines.delay(1_200); password.finish() } }
@@ -216,7 +228,7 @@ private fun MainScaffold(
         CompositionLocalProvider(LocalCleartext provides cleartext) {
         Column(Modifier.fillMaxSize().padding(pad)) {
             Box(Modifier.weight(1f)) {
-                val d = dest?.let { n -> Dest.entries.firstOrNull { it.name == n } }
+                val d = dest?.let { n -> Dest.entries.firstOrNull { it.name == n } }?.takeUnless { it == Dest.Property && !PropertyRules.visible(propertyBeta) }
                 if (d != null) when (d) {
                     Dest.Performance -> PerformanceScreen(growth, bench, dividends, dashboard, equity) { dest = null }
                     Dest.Holdings -> SubScreen("Holdings", { dest = null }) { HoldingsScreen(dashboard, rollups, manual, onWritten, showTitle = false) }
@@ -226,10 +238,12 @@ private fun MainScaffold(
                     Dest.Connections -> ConnectionsScreen(connections) { dest = null }
                     Dest.AddManual -> AddManualScreen(manual, onBack = { dest = null }, onChanged = onWritten)
                     Dest.Password -> ChangePasswordScreen(password) { dest = null }
+                    Dest.Devices -> DevicesScreen(devices) { dest = null }
+                    Dest.Property -> PropertyScreen(property, onBack = { dest = null }, onDashboardSynced = onWritten)
                 } else when (Tab.entries[tab]) {
                     Tab.Home -> HomeScreen(dashboard, onToggleHide = { onHide(!hide) }, onOpen = open, isAdmin = isAdmin, wealth = wealth)
                     Tab.Pulse -> PulseScreen(radar, news, watch)
-                    Tab.More -> MoreScreen(container.session, hide, onHide, privacy, onPrivacy, bio, bioAvailable, onBio, notif, onNotif, onLogout, open, attention, colorBlind, onColorBlind, lockTimeout, onLockTimeout)
+                    Tab.More -> MoreScreen(container.session, hide, onHide, privacy, onPrivacy, bio, bioAvailable, onBio, notif, onNotif, onLogout, open, attention, colorBlind, onColorBlind, lockTimeout, onLockTimeout, VersionText.server(serverHealth, healthChecked))
                 }
             }
         }

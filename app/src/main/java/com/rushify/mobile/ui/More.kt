@@ -59,6 +59,7 @@ fun MoreScreen(
     attention: Int = 0,
     colorBlind: Boolean = false, onColorBlind: (Boolean) -> Unit = {},
     lockTimeoutSec: Int = 60, onLockTimeout: (Int) -> Unit = {},
+    serverVersion: String = VersionText.UNAVAILABLE,
 ) {
     val st by session.state.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -73,9 +74,12 @@ fun MoreScreen(
             MenuRow("Sync", "Trading 212, SnapTrade, Lightyear and Monzo", Dest.Sync, onOpen, RTint.Sync, Icons.Filled.Refresh)
             MenuRow("AI assistant", "Ask about your portfolio", Dest.Ai, onOpen, RTint.Ai, RIcons.Sparkles)
             MenuRow("Performance & income", "Growth, benchmarks, dividends", Dest.Performance, onOpen, RTint.Performance, RIcons.TrendingUp)
+            // Property (Beta) is shown only when /auth/me says the account has it (admins included, decided by the server).
+            if (PropertyRules.visible(st.propertyBeta)) MenuRow("Property", "UK home equity and mortgage", Dest.Property, onOpen, RTint.Property, RIcons.Home, beta = true)
             MenuRow("Corporate actions", "Splits, mergers, symbols to confirm", Dest.Corporate, onOpen, RTint.Corporate, RIcons.Bank, badge = attention)
             MenuRow("Connections & keys", "Trading 212, SnapTrade, Lightyear, Monzo and AI status", Dest.Connections, onOpen, RTint.Connections, RIcons.Link)
             MenuRow("Add holding", "Stock or ETF lot, property, cash savings, other asset", Dest.AddManual, onOpen, RTint.AddHolding, Icons.Filled.AddCircle)
+            MenuRow("Signed-in devices", "See and revoke the phones signed in to your account", Dest.Devices, onOpen, RTint.Connections, RIcons.Link)
             MenuRow("Change password", "Sign in again with a new password", Dest.Password, onOpen, RTint.Password, RIcons.Key)
         }
         RCard {
@@ -110,24 +114,31 @@ fun MoreScreen(
             colors = ButtonDefaults.buttonColors(containerColor = RColors.Surface, contentColor = RColors.Loss),
         ) { Text("Sign out") }
         val ctx = LocalContext.current
-        val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { "${it.versionName} (${it.longVersionCode})" } }.getOrDefault("") }
-        Muted("Rushify for Android $version", Modifier.fillMaxWidth().testTag("version_footer"), align = TextAlign.Center)
+        val appLine = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { VersionText.app(it.versionName, it.longVersionCode) } }.getOrDefault(VersionText.app(null, null)) }
+        Muted(appLine, Modifier.fillMaxWidth().testTag("version_footer"), align = TextAlign.Center)
+        Muted(serverVersion, Modifier.fillMaxWidth().testTag("server_version_footer"), align = TextAlign.Center)
     }
 }
 
-enum class Dest { Holdings, Sync, Performance, Corporate, Ai, Connections, AddManual, Password }
+enum class Dest { Holdings, Sync, Performance, Corporate, Ai, Connections, AddManual, Password, Property, Devices }
 
 @Composable
 private fun HairlineDivider() { Box(Modifier.fillMaxWidth().height(1.dp).background(RColors.Hairline)) }
 
 @Composable
-private fun MenuRow(title: String, subtitle: String, dest: Dest, onOpen: (Dest) -> Unit, tint: Color, icon: ImageVector, badge: Int = 0) {
+private fun MenuRow(title: String, subtitle: String, dest: Dest, onOpen: (Dest) -> Unit, tint: Color, icon: ImageVector, badge: Int = 0, beta: Boolean = false) {
     Row(Modifier.fillMaxWidth().clickable { onOpen(dest) }.padding(vertical = 8.dp).testTag("menu_${dest.name}"), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) { Text(title, color = RColors.Text, fontSize = 16.sp); Muted(subtitle) }
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = RColors.Text, fontSize = 16.sp)
+                if (beta) Text("Beta", color = RColors.Bg, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp).testTag("beta_badge").clip(CircleShape).background(RColors.Gain).padding(horizontal = 7.dp, vertical = 1.dp))
+            }
+            Muted(subtitle)
+        }
         if (badge > 0) Text("$badge", color = RColors.Bg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(RColors.Warn).padding(horizontal = 8.dp, vertical = 2.dp))
         Text("  ›", color = RColors.Muted, fontSize = 20.sp)
     }

@@ -278,10 +278,13 @@ class ManualViewModelTest {
     }
     @Test fun pickingAHitFillsSymbolThenUsesTheNormalisedOne() {
         env.json("""{"normalized_symbol":"VOD.L","last_price":"72.4","currency":"GBX"}""")
-        val seen = mutableListOf<String>()
+        val seen = java.util.concurrent.CopyOnWriteArrayList<String>()       // written from the view model's coroutine, read here
         vm.pick(SymbolHit(symbol = "VOD", name = "Vodafone")) { seen += it }
         await(vm.quote) { it != null }
-        assertEquals(listOf("VOD", "VOD.L"), seen); assertEquals(BigDecimal("72.4"), vm.quote.value!!.lastPrice); assertEquals("/api/portfolio/symbol-quote?symbol=VOD", next().path)
+        // The view model publishes the quote first and calls back with the normalised symbol just after: wait for that, not for the quote alone.
+        val end = System.currentTimeMillis() + 5_000
+        while (seen.size < 2 && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertEquals(listOf("VOD", "VOD.L"), seen.toList()); assertEquals(BigDecimal("72.4"), vm.quote.value!!.lastPrice); assertEquals("/api/portfolio/symbol-quote?symbol=VOD", next().path)
     }
     @Test fun aFailedQuoteIsIgnored() {
         env.json("""{"detail":"nope"}""", 502); val seen = mutableListOf<String>()

@@ -45,11 +45,12 @@ data class AuthUi(
     val error: String? = null,
     val health: Health? = null,
     val versionWarning: String? = null,
+    val healthChecked: Boolean = false,
     val confirmCleartext: String? = null, // server url awaiting the one-time http:// confirmation
     val locked: Boolean = false,
 )
 
-class AuthViewModel(private val repo: RushifyRepository) : ViewModel() {
+class AuthViewModel(private val repo: RushifyRepository, private val deviceName: String = com.rushify.mobile.data.DeviceInfo.name()) : ViewModel() {
     val ui = MutableStateFlow(AuthUi())
     private val session get() = repo.session
 
@@ -68,7 +69,7 @@ class AuthViewModel(private val repo: RushifyRepository) : ViewModel() {
                     if (session.setServer(url)) repo.wipeCache()
                     try {
                         val h = repo.call { repo.api.health() }
-                        ui.update { it.copy(busy = false, health = h, versionWarning = versionWarning(h)) }
+                        ui.update { it.copy(busy = false, health = h, healthChecked = true, versionWarning = versionWarning(h)) }
                     } catch (e: ApiError) {
                         session.clearServer()
                         ui.update { it.copy(busy = false, error = "Could not reach the server: ${e.message}") }
@@ -86,10 +87,11 @@ class AuthViewModel(private val repo: RushifyRepository) : ViewModel() {
             ui.update { it.copy(busy = true, error = null) }
             try {
                 // Username is sent exactly as typed (trim only): the server matches case-insensitively.
-                val token = repo.call { repo.api.login(LoginRequest(username.trim(), password)) }.accessToken
+                val tokens = repo.call { repo.api.login(LoginRequest(username.trim(), password, deviceName = deviceName)) }
+                val token = tokens.accessToken
                 val me = repo.call { repo.api.meWith("Bearer $token") }
                 repo.wipeCache()
-                session.saveLogin(token, me)
+                session.saveLogin(token, me, tokens)
                 ui.update { AuthUi(health = it.health) }
             } catch (e: ApiError.Locked) {
                 ui.update { it.copy(busy = false, locked = true, error = e.message) }
@@ -101,9 +103,11 @@ class AuthViewModel(private val repo: RushifyRepository) : ViewModel() {
     }
 
     fun loadHealth() {
-        if (ui.value.health != null || session.current.serverUrl == null) return
+        if (ui.value.health != null || ui.value.healthChecked || session.current.serverUrl == null) return
         viewModelScope.launch {
-            runCatching { repo.call { repo.api.health() } }.onSuccess { h -> ui.update { it.copy(health = h, versionWarning = versionWarning(h)) } }
+            runCatching { repo.call { repo.api.health() } }
+                .onSuccess { h -> ui.update { it.copy(health = h, healthChecked = true, versionWarning = versionWarning(h)) } }
+                .onFailure { ui.update { it.copy(healthChecked = true) } }
         }
     }
 
@@ -161,7 +165,8 @@ fun LoginScreen(vm: AuthViewModel, server: String, expired: Boolean) {
             RushifyMark(64.dp)
             Spacer(Modifier.height(14.dp))
             Text("Sign in", color = RColors.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Muted(server + (ui.health?.let { " · v${it.version}" } ?: ""))
+            Muted(server, Modifier.testTag("login_server_url"))
+            Muted(VersionText.server(ui.health, ui.healthChecked), Modifier.testTag("login_server_version"))
             if (server.startsWith("http://")) { Spacer(Modifier.height(8.dp)); Banner("Not encrypted (http). Your password is sent in clear text.") }
             ui.versionWarning?.let { Spacer(Modifier.height(8.dp)); Banner(it) }
             if (expired) { Spacer(Modifier.height(8.dp)); Banner("Your session expired. Please sign in again.", RColors.Accent) }
@@ -177,7 +182,7 @@ fun LoginScreen(vm: AuthViewModel, server: String, expired: Boolean) {
             Button(onClick = { vm.login(user, pass) }, enabled = !ui.busy && !ui.locked && user.isNotBlank() && pass.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("sign_in")) {
                 Text(if (ui.busy) "Signing in…" else "Sign in")
             }
-            TextButton(onClick = vm::changeServer, colors = ButtonDefaults.textButtonColors(contentColor = RColors.Muted)) { Text("Change server", fontSize = 14.sp) }
+            TextButton(onClick = vm::changeServer, modifier = Modifier.testTag("change_server"), colors = ButtonDefaults.textButtonColors(contentColor = RColors.Muted)) { Text("Change server", fontSize = 14.sp) }
             Spacer(Modifier.height(60.dp))
         }
     }

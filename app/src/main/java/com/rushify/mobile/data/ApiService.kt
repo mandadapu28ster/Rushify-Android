@@ -60,6 +60,15 @@ interface ApiService {
     @GET("api/lightyear/status") suspend fun lightyearStatus(): LightyearStatus
     /** Response<T>: HTTP errors (429 limit, 409 reconnect/running, 502 upstream) are raised by the repository. No refresh-if-stale exists for Lightyear. */
     @POST("api/lightyear/sync") suspend fun lightyearSync(): Response<LightyearSyncResult>
+    /** Property (Beta). 403 "Property Beta is not enabled for your account." when the user is not enabled. */
+    @GET("api/property") suspend fun propertyList(): PropertyList
+    @POST("api/property") suspend fun propertySave(@Body body: PropertyItem): PropertyList
+    @POST("api/property/active") suspend fun propertySetActive(@Body body: PropertyActiveRequest): PropertyActiveResult
+    @DELETE("api/property/{id}") suspend fun propertyDelete(@Path("id") id: String): PropertyList
+    /** 422 invalid postcode, 429 rate limited (20 per minute). */
+    @GET("api/property/lookup/{postcode}") suspend fun propertyLookup(@Path("postcode") postcode: String): PropertyLookup
+    @POST("api/property/calculate") suspend fun propertyCalculate(@Body body: PropertyCalcRequest): PropertyCalc
+    @POST("api/property/{id}/sync-dashboard") suspend fun propertySyncDashboard(@Path("id") id: String): PropertyDashboardSync
     @GET("api/corporate-actions") suspend fun corporateActions(): List<CorporateAction>
     @PATCH("api/corporate-actions/{id}") suspend fun resolveCorporateAction(@Path("id") id: Int, @Body body: CorporateActionResolve): CorporateAction
     @GET("api/portfolio/ticker-maps") suspend fun tickerMaps(): TickerMaps

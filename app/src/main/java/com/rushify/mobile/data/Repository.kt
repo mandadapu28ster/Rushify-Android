@@ -119,6 +119,15 @@ class RushifyRepository(
         r.body()
     }
 
+    // Property (Beta): live, never cached (valuations come from external UK data sources and the server rate-limits lookups).
+    suspend fun propertyList(): PropertyList = call(retries = READ_RETRIES) { api.propertyList() }
+    suspend fun propertySave(p: PropertyItem): PropertyList = call { api.propertySave(p) }
+    suspend fun propertySetActive(id: String) { call { api.propertySetActive(PropertyActiveRequest(id)) } }
+    suspend fun propertyDelete(id: String): PropertyList = call { api.propertyDelete(id) }
+    suspend fun propertyLookup(postcode: String): PropertyLookup = call { api.propertyLookup(postcode) }
+    suspend fun propertyCalculate(id: String?): PropertyCalc = call { api.propertyCalculate(PropertyCalcRequest(id)) }
+    suspend fun propertySyncDashboard(id: String): PropertyDashboardSync = call { api.propertySyncDashboard(id) }
+
     suspend fun corporateCached() = cached("corporate", corporateSer)
     suspend fun corporate() = refresh("corporate", corporateSer) { api.corporateActions() }
     suspend fun manualHoldings() = call(retries = READ_RETRIES) { api.manualHoldings() }

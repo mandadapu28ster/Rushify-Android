@@ -42,6 +42,8 @@ data class SessionState(
     val role: String? = null,
     val baseCurrency: String = "GBP",
     val expired: Boolean = false,
+    /** From /auth/me `property_beta_enabled` (the server already counts admins). Gates the Property entry. */
+    val propertyBeta: Boolean = false,
 ) {
     val isAdmin get() = role.equals("admin", ignoreCase = true)
     val loggedIn get() = !token.isNullOrEmpty() && serverUrl != null
@@ -62,12 +64,13 @@ class SessionManager(private val store: KeyValueStore) {
         username = store.get(K_USERNAME),
         role = store.get(K_ROLE),
         baseCurrency = store.get(K_CCY) ?: "GBP",
+        propertyBeta = store.get(K_PROPERTY_BETA) == "1",
     )
 
     /** Changing the server drops the session. Returns true when the server actually changed. */
     @Synchronized fun setServer(url: String): Boolean {
         if (url == current.serverUrl) return false
-        store.put(K_TOKEN, null); store.put(K_USER_ID, null); store.put(K_USERNAME, null); store.put(K_ROLE, null)
+        store.put(K_TOKEN, null); store.put(K_USER_ID, null); store.put(K_USERNAME, null); store.put(K_ROLE, null); store.put(K_PROPERTY_BETA, null)
         store.put(K_SERVER, url)
         _state.value = SessionState(serverUrl = url)
         return true
@@ -76,7 +79,15 @@ class SessionManager(private val store: KeyValueStore) {
     @Synchronized fun saveLogin(token: String, me: Me) {
         store.put(K_TOKEN, token); store.put(K_USER_ID, me.id.toString())
         store.put(K_USERNAME, me.username); store.put(K_CCY, me.baseCurrency); store.put(K_ROLE, me.role)
-        _state.value = _state.value.copy(token = token, userId = me.id, username = me.username, role = me.role, baseCurrency = me.baseCurrency, expired = false)
+        store.put(K_PROPERTY_BETA, if (me.propertyBetaEnabled) "1" else "0")
+        _state.value = _state.value.copy(token = token, userId = me.id, username = me.username, role = me.role, baseCurrency = me.baseCurrency, expired = false, propertyBeta = me.propertyBetaEnabled)
+    }
+
+    /** Re-read from /auth/me while signed in (an admin can switch the beta on or off at any time). */
+    @Synchronized fun setPropertyBeta(enabled: Boolean) {
+        if (current.propertyBeta == enabled) return
+        store.put(K_PROPERTY_BETA, if (enabled) "1" else "0")
+        _state.value = _state.value.copy(propertyBeta = enabled)
     }
 
     /** Single-flight: concurrent 401s clear the session once. Returns true for the caller that cleared it. */
@@ -88,12 +99,12 @@ class SessionManager(private val store: KeyValueStore) {
     }
 
     @Synchronized fun logout() {
-        store.put(K_TOKEN, null); store.put(K_USER_ID, null); store.put(K_USERNAME, null); store.put(K_ROLE, null)
-        _state.value = _state.value.copy(token = null, userId = null, username = null, role = null, expired = false)
+        store.put(K_TOKEN, null); store.put(K_USER_ID, null); store.put(K_USERNAME, null); store.put(K_ROLE, null); store.put(K_PROPERTY_BETA, null)
+        _state.value = _state.value.copy(token = null, userId = null, username = null, role = null, expired = false, propertyBeta = false)
     }
 
     @Synchronized fun clearServer() {
-        store.put(K_SERVER, null); store.put(K_TOKEN, null); store.put(K_USER_ID, null); store.put(K_USERNAME, null); store.put(K_ROLE, null)
+        store.put(K_SERVER, null); store.put(K_TOKEN, null); store.put(K_USER_ID, null); store.put(K_USERNAME, null); store.put(K_ROLE, null); store.put(K_PROPERTY_BETA, null)
         _state.value = SessionState()
     }
 
@@ -132,6 +143,6 @@ class SessionManager(private val store: KeyValueStore) {
         const val K_USERNAME = "username"; const val K_CCY = "ccy"; const val K_ACK = "ack:"
         const val K_HIDE = "hide"; const val K_PRIVACY = "privacy"; const val K_BIO = "bio"
         const val K_CB = "colorblind"; const val K_LOCK_TIMEOUT = "lock_timeout"
-        const val K_NOTIF = "notif"; const val K_LAST_SYNC = "last_sync"; const val K_ROLE = "role"
+        const val K_PROPERTY_BETA = "property_beta"; const val K_NOTIF = "notif"; const val K_LAST_SYNC = "last_sync"; const val K_ROLE = "role"
     }
 }

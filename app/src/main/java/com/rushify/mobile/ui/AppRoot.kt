@@ -202,6 +202,9 @@ private fun MainScaffold(
     LaunchedEffect(scopeKey) { if (container.repo.monzoRefreshIfStale()) { dashboard.refresh(); rollups.refresh(); monzo.refresh() } }
     val passwordUi by password.ui.collectAsState()
     LaunchedEffect(passwordUi.done) { if (passwordUi.done) { kotlinx.coroutines.delay(1_200); password.finish() } }
+    var serverHealth by remember(scopeKey) { mutableStateOf<com.rushify.mobile.data.Health?>(null) }
+    var healthChecked by remember(scopeKey) { mutableStateOf(false) }
+    LaunchedEffect(scopeKey) { try { serverHealth = container.repo.call { container.repo.api.health() } } catch (_: ApiError) {} finally { healthChecked = true } }
     val attention = pending(corporateState.data?.value ?: emptyList()).size + (dashState.data?.value?.tickerMapAttentionCount ?: 0)
     Scaffold(
         containerColor = RColors.Bg,
@@ -235,7 +238,7 @@ private fun MainScaffold(
                 } else when (Tab.entries[tab]) {
                     Tab.Home -> HomeScreen(dashboard, onToggleHide = { onHide(!hide) }, onOpen = open, isAdmin = isAdmin, wealth = wealth)
                     Tab.Pulse -> PulseScreen(radar, news, watch)
-                    Tab.More -> MoreScreen(container.session, hide, onHide, privacy, onPrivacy, bio, bioAvailable, onBio, notif, onNotif, onLogout, open, attention, colorBlind, onColorBlind, lockTimeout, onLockTimeout)
+                    Tab.More -> MoreScreen(container.session, hide, onHide, privacy, onPrivacy, bio, bioAvailable, onBio, notif, onNotif, onLogout, open, attention, colorBlind, onColorBlind, lockTimeout, onLockTimeout, VersionText.server(serverHealth, healthChecked))
                 }
             }
         }

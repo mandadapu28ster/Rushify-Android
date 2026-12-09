@@ -2,6 +2,7 @@ package com.rushify.mobile
 
 import android.Manifest
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -229,5 +230,18 @@ class AppNavigationUiTest {
         click("toggle_privacy"); rule.waitUntil(3_000) { container.session.screenPrivacy }
         click("toggle_notif"); rule.waitUntil(3_000) { !container.session.notificationsEnabled }
         click("toggle_notif"); rule.waitUntil(3_000) { container.session.notificationsEnabled }
+    }
+
+    @Test fun moreFooterShowsTheServerVersionFromHealthSeparatelyFromTheAppVersion() {
+        signIn(false); launch(); openMore()
+        waitTag("server_version_footer")
+        rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("server_version_footer").assertTextEquals("Server v0.4.3") }.isSuccess }
+    }
+
+    @Test fun moreFooterSaysUnavailableWhenHealthFails() {
+        env.route("GET", "/api/health") { env.ok("""{"detail":"down"}""", 500) }
+        signIn(false); launch(); openMore()
+        rule.waitUntil(10_000) { runCatching { rule.onNodeWithTag("server_version_footer").assertTextEquals("Server version unavailable") }.isSuccess }
+        waitTag("menu_Holdings")
     }
 }

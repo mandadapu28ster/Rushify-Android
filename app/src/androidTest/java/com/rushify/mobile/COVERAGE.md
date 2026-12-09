@@ -35,11 +35,22 @@ single control of those older classes, so rows marked "by class" mean "covered b
 | Settings form prefill, save body (id + fields), Cancel, back chevron, Remove in form | settingsOpensTheForm..., savingAnEditSends..., cancelAndTheBackChevron..., removeFromInsideTheForm... |
 | Add form defaults, validation (postcode, all limits), lookup (bad, ok, 429, 422, empty), address and UPRN pickers, auto-fill, type chips, interest-only switch, save (no id, switches to new home), server refusal keeps input | addFormStartsWith..., emptyPostcode..., everyServerLimit..., lookup* tests, soldRecordOffersAutoFill..., addressWithoutASoldRecord..., propertyTypeChips..., addingAHomePosts..., serverRefusalOnSave..., interestOnlySwitch... |
 
-## App shell and navigation: `AppNavigationUiTest` (22 tests, real MainActivity/AppRoot)
+## App shell and navigation: `AppNavigationUiTest` (24 tests, real MainActivity/AppRoot)
 
-Connect screen, plain-http confirm and its Cancel, sign-in button enablement, sign in, sign out, Change server; bottom tabs Home/Pulse/More; every More entry
+Server version footer (`server_version_footer`: "Server v0.4.3" from /api/health, and "Server version unavailable" when health fails); Connect screen, plain-http confirm and its Cancel, sign-in button enablement, sign in, sign out, Change server; bottom tabs Home/Pulse/More; every More entry
 (Holdings, Sync, AI, Performance, Corporate, Connections, Add holding, Change password, Property) opens and its back returns; system back; leaving a sub screen via tab;
 Property gate through /auth/me (shown, hidden, refreshed from server both ways, 403 inside the screen); Home eye toggle and More hide switch; More toggles persist.
+
+## Version display: `VersionDisplayUiTest` (6 tests) + JVM `VersionTextTest` (10 tests)
+
+The app version and the server version are separate, labelled lines.
+| Control | Test(s) |
+|---|---|
+| Login: server URL line (`login_server_url`) then "Server v<version>" (`login_server_version`), no "·" join | loginShowsTheServerUrlThenALabelledServerVersion |
+| Login: "Server version unavailable" on health failure / empty version | loginSaysUnavailableWhenHealthFails, loginSaysUnavailableWhenTheVersionIsEmpty |
+| Login: untested-major warning kept | loginStillWarnsAboutAnUntestedMajor |
+| More footer: `version_footer` (app, "Rushify for Android x (code)") and `server_version_footer` on separate lines; default "unavailable" | moreFooterShowsTheAppLineAndTheServerLineOnSeparateLines, moreFooterDefaultsToUnavailableWithoutCrashing |
+| More footer through the real app (health fetched once per session scope; failure does not block) | AppNavigationUiTest.moreFooterShowsTheServerVersion..., moreFooterSaysUnavailableWhenHealthFails |
 
 ## Older screens (by class)
 

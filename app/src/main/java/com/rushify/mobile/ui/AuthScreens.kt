@@ -45,6 +45,7 @@ data class AuthUi(
     val error: String? = null,
     val health: Health? = null,
     val versionWarning: String? = null,
+    val healthChecked: Boolean = false,
     val confirmCleartext: String? = null, // server url awaiting the one-time http:// confirmation
     val locked: Boolean = false,
 )
@@ -68,7 +69,7 @@ class AuthViewModel(private val repo: RushifyRepository) : ViewModel() {
                     if (session.setServer(url)) repo.wipeCache()
                     try {
                         val h = repo.call { repo.api.health() }
-                        ui.update { it.copy(busy = false, health = h, versionWarning = versionWarning(h)) }
+                        ui.update { it.copy(busy = false, health = h, healthChecked = true, versionWarning = versionWarning(h)) }
                     } catch (e: ApiError) {
                         session.clearServer()
                         ui.update { it.copy(busy = false, error = "Could not reach the server: ${e.message}") }
@@ -101,9 +102,11 @@ class AuthViewModel(private val repo: RushifyRepository) : ViewModel() {
     }
 
     fun loadHealth() {
-        if (ui.value.health != null || session.current.serverUrl == null) return
+        if (ui.value.health != null || ui.value.healthChecked || session.current.serverUrl == null) return
         viewModelScope.launch {
-            runCatching { repo.call { repo.api.health() } }.onSuccess { h -> ui.update { it.copy(health = h, versionWarning = versionWarning(h)) } }
+            runCatching { repo.call { repo.api.health() } }
+                .onSuccess { h -> ui.update { it.copy(health = h, healthChecked = true, versionWarning = versionWarning(h)) } }
+                .onFailure { ui.update { it.copy(healthChecked = true) } }
         }
     }
 
@@ -161,7 +164,8 @@ fun LoginScreen(vm: AuthViewModel, server: String, expired: Boolean) {
             RushifyMark(64.dp)
             Spacer(Modifier.height(14.dp))
             Text("Sign in", color = RColors.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Muted(server + (ui.health?.let { " · v${it.version}" } ?: ""))
+            Muted(server, Modifier.testTag("login_server_url"))
+            Muted(VersionText.server(ui.health, ui.healthChecked), Modifier.testTag("login_server_version"))
             if (server.startsWith("http://")) { Spacer(Modifier.height(8.dp)); Banner("Not encrypted (http). Your password is sent in clear text.") }
             ui.versionWarning?.let { Spacer(Modifier.height(8.dp)); Banner(it) }
             if (expired) { Spacer(Modifier.height(8.dp)); Banner("Your session expired. Please sign in again.", RColors.Accent) }

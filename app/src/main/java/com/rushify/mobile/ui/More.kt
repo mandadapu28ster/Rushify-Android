@@ -59,6 +59,7 @@ fun MoreScreen(
     attention: Int = 0,
     colorBlind: Boolean = false, onColorBlind: (Boolean) -> Unit = {},
     lockTimeoutSec: Int = 60, onLockTimeout: (Int) -> Unit = {},
+    serverVersion: String = VersionText.UNAVAILABLE,
 ) {
     val st by session.state.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -112,8 +113,9 @@ fun MoreScreen(
             colors = ButtonDefaults.buttonColors(containerColor = RColors.Surface, contentColor = RColors.Loss),
         ) { Text("Sign out") }
         val ctx = LocalContext.current
-        val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { "${it.versionName} (${it.longVersionCode})" } }.getOrDefault("") }
-        Muted("Rushify for Android $version", Modifier.fillMaxWidth().testTag("version_footer"), align = TextAlign.Center)
+        val appLine = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { VersionText.app(it.versionName, it.longVersionCode) } }.getOrDefault(VersionText.app(null, null)) }
+        Muted(appLine, Modifier.fillMaxWidth().testTag("version_footer"), align = TextAlign.Center)
+        Muted(serverVersion, Modifier.fillMaxWidth().testTag("server_version_footer"), align = TextAlign.Center)
     }
 }
 

@@ -6,6 +6,7 @@
 #   -n N         number of shards/emulators (default 3; each emulator uses ~4 cores)
 #   -c CLASS     only run this test class (or Class#method), still split across the shards
 #   --no-build   reuse the APKs already built under app/build/outputs/apk
+#   --fresh      do not reuse emulators that are already running; start N clean ones (a long-running emulator gets slower)
 #   --keep       leave the emulators this script started running (default: shut them down on exit)
 #
 # Emulators already online are reused first (and never shut down). Missing ones are started from $RUSHIFY_UI_AVD
@@ -26,13 +27,14 @@ APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
 TEST_APK="$ROOT/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
 BASE_PORT="${RUSHIFY_UI_BASE_PORT:-5580}"
 
-N=3; CLASS=""; BUILD=1; KEEP=0
+N=3; CLASS=""; BUILD=1; KEEP=0; FRESH=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -n) N="$2"; shift 2 ;;
     -c) CLASS="$2"; shift 2 ;;
     --no-build) BUILD=0; shift ;;
     --keep) KEEP=1; shift ;;
+    --fresh) FRESH=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -63,11 +65,11 @@ fi
 
 # ---- emulators: reuse online ones, start the rest
 SERIALS=()
-while read -r s; do [ -n "$s" ] && SERIALS+=("$s"); done < <("$ADB" devices | awk 'NR>1 && $2=="device" && $1 ~ /^emulator-/ {print $1}' | head -n "$N")
+[ "$FRESH" = 1 ] || while read -r s; do [ -n "$s" ] && SERIALS+=("$s"); done < <("$ADB" devices | awk 'NR>1 && $2=="device" && $1 ~ /^emulator-/ {print $1}' | head -n "$N")
 echo "== reusing ${#SERIALS[@]} running emulator(s): ${SERIALS[*]:-none}"
 port="$BASE_PORT"
 while [ ${#SERIALS[@]} -lt "$N" ]; do
-  while "$ADB" devices | grep -q "emulator-$port"; do port=$((port + 2)); done
+  while "$ADB" devices | grep -q "emulator-$port" || lsof -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; do port=$((port + 2)); done
   clone="${AVD}_shard$port"; src="$HOME/.android/avd/$AVD.avd"; dst="$HOME/.android/avd/$clone.avd"
   rm -rf "$dst"; mkdir -p "$dst"; CLONES+=("$clone")
   for f in "$src"/*; do case "$(basename "$f")" in *.lock|snapshots|hardware-qemu.ini|multiinstance.lock|tmpAdbCmds|read-snapshot.txt) ;; *) cp -c -R "$f" "$dst/" ;; esac; done

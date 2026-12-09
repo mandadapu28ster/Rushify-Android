@@ -122,6 +122,8 @@ fun AppRoot(container: AppContainer, activity: FragmentActivity) {
                     if (LockRules.shouldLock(bio, session.current.loggedIn, locked, backgroundedAt[0], android.os.SystemClock.elapsedRealtime(), lockTimeout)) locked = true
                     backgroundedAt[0] = 0L
                 }
+                    // Foreground / cold start: renew the session now if the access token is expired or about to be.
+                    scope.launch { container.refresher.refreshIfNeeded() }
                 else -> {}
             }
         }
@@ -152,7 +154,7 @@ fun AppRoot(container: AppContainer, activity: FragmentActivity) {
                     notif, { notif = it; session.notificationsEnabled = it },
                     colorBlind, { colorBlind = it; session.colorBlindPalette = it },
                     lockTimeout, { lockTimeout = it; session.lockTimeoutSec = it },
-                    onLogout = { scope.launch { session.logout(); container.repo.wipeCache() } })
+                    onLogout = { scope.launch { container.repo.signOut() } })
             }
         }
     }
@@ -200,11 +202,11 @@ private fun MainScaffold(
     // The beta flag can change on the server after sign-in (an admin switches it on or off): re-read it when the app opens.
     LaunchedEffect(scopeKey) { try { container.session.setPropertyBeta(container.repo.call { container.repo.api.me() }.propertyBetaEnabled) } catch (_: ApiError) {} }
     LaunchedEffect(scopeKey) { if (container.repo.monzoRefreshIfStale()) { dashboard.refresh(); rollups.refresh(); monzo.refresh() } }
-    val passwordUi by password.ui.collectAsState()
-    LaunchedEffect(passwordUi.done) { if (passwordUi.done) { kotlinx.coroutines.delay(1_200); password.finish() } }
     var serverHealth by remember(scopeKey) { mutableStateOf<com.rushify.mobile.data.Health?>(null) }
     var healthChecked by remember(scopeKey) { mutableStateOf(false) }
     LaunchedEffect(scopeKey) { try { serverHealth = container.repo.call { container.repo.api.health() } } catch (_: ApiError) {} finally { healthChecked = true } }
+    val passwordUi by password.ui.collectAsState()
+    LaunchedEffect(passwordUi.done) { if (passwordUi.done) { kotlinx.coroutines.delay(1_200); password.finish() } }
     val attention = pending(corporateState.data?.value ?: emptyList()).size + (dashState.data?.value?.tickerMapAttentionCount ?: 0)
     Scaffold(
         containerColor = RColors.Bg,

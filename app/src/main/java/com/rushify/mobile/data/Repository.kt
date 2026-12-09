@@ -57,6 +57,24 @@ class RushifyRepository(
 
     suspend fun wipeCache() = dao.clear()
 
+    /**
+     * Sign out: best-effort server-side revoke of this device's refresh token (short timeout, any failure ignored),
+     * then clear local state regardless so a dead network can never keep the user signed in.
+     */
+    suspend fun signOut() {
+        val rt = session.current.refreshToken
+        if (rt != null) {
+            try { kotlinx.coroutines.withTimeoutOrNull(5_000) { api.logout(LogoutRequest(rt)) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Throwable) { /* best effort */ }
+        }
+        session.logout()
+        wipeCache()
+    }
+
+    suspend fun devices(): List<DeviceItem> = call(retries = READ_RETRIES) { api.devices() }.devices
+    suspend fun revokeDevice(id: String) = call { api.revokeDevice(id) }
+
     suspend fun dashboardCached() = cached("dashboard", Dashboard.serializer())
     suspend fun dashboard() = refresh("dashboard", Dashboard.serializer(), isEmpty = { it.rows.isEmpty() && it.netWorthTotalBase == null }) { api.dashboard() }
 

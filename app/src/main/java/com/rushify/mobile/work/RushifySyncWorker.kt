@@ -14,7 +14,9 @@ import androidx.work.WorkerParameters
 import com.rushify.mobile.RushifyApp
 import com.rushify.mobile.data.ApiError
 import com.rushify.mobile.data.RushifyRepository
+import com.rushify.mobile.data.RefreshOutcome
 import com.rushify.mobile.data.SessionManager
+import com.rushify.mobile.data.TokenRefresher
 import com.rushify.mobile.data.SyncLog
 
 /** Decides which finished syncs deserve a notification. Pure so it is unit-testable. */
@@ -36,7 +38,7 @@ object SyncNotifier {
 class RushifySyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): ListenableWorker.Result {
         val container = (applicationContext as RushifyApp).container
-        return refresh(container.repo, container.session) { log -> notify(log, container.session) }
+        return refresh(container.repo, container.session, container.refresher) { log -> notify(log, container.session) }
     }
 
     @SuppressLint("MissingPermission")
@@ -56,8 +58,13 @@ class RushifySyncWorker(context: Context, params: WorkerParameters) : CoroutineW
 
     companion object {
         /** Extracted so it can be tested without Android services. */
-        suspend fun refresh(repo: RushifyRepository, session: SessionManager, notify: (SyncLog) -> Unit): ListenableWorker.Result {
+        suspend fun refresh(repo: RushifyRepository, session: SessionManager, refresher: TokenRefresher? = null, notify: (SyncLog) -> Unit): ListenableWorker.Result {
             if (!session.current.loggedIn) return ListenableWorker.Result.success()
+            when (refresher?.refreshIfNeeded()) {
+                RefreshOutcome.SignedOut -> return ListenableWorker.Result.success() // the user must sign in again; nothing to retry
+                RefreshOutcome.Transient -> return ListenableWorker.Result.retry()
+                else -> {}
+            }
             return try {
                 repo.dashboard()
                 val history = repo.syncHistory().value
@@ -81,6 +88,18 @@ class RushifySyncWorker(context: Context, params: WorkerParameters) : CoroutineW
             } catch (e: ApiError) {
                 ListenableWorker.Result.success()
             }
+        }
+    }
+}
+
+/** Weekly: refreshes the session so a user who opens the app about once a month stays signed in. Never signs out on a transient failure. */
+class SessionRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): ListenableWorker.Result = run((applicationContext as RushifyApp).container.refresher)
+
+    companion object {
+        suspend fun run(refresher: TokenRefresher): ListenableWorker.Result = when (refresher.refreshNow()) {
+            RefreshOutcome.Transient -> ListenableWorker.Result.retry()
+            else -> ListenableWorker.Result.success() // refreshed, signed out (must sign in again) or nothing to refresh
         }
     }
 }

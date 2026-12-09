@@ -16,6 +16,11 @@ import retrofit2.http.Query
 interface ApiService {
     @GET("api/health") suspend fun health(): Health
     @POST("api/auth/login") suspend fun login(@Body body: LoginRequest): TokenResponse
+    /** Never carries the session token and a 401 here must not end the session by itself (see [TokenRefresher]). */
+    @POST("api/auth/refresh") suspend fun refresh(@Body body: RefreshRequest, @Header(NO_AUTH_HEADER) noAuth: String = "1"): TokenResponse
+    @POST("api/auth/logout") suspend fun logout(@Body body: LogoutRequest, @Header(NO_AUTH_HEADER) noAuth: String = "1"): Unit
+    @GET("api/auth/devices") suspend fun devices(): DeviceList
+    @DELETE("api/auth/devices/{id}") suspend fun revokeDevice(@Path("id") id: String)
     @GET("api/auth/me") suspend fun me(): Me
     /** Used right after login, before the token is persisted in the session. */
     @GET("api/auth/me") suspend fun meWith(@Header("Authorization") bearer: String): Me

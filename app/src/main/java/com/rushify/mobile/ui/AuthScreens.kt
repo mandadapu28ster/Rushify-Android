@@ -50,7 +50,7 @@ data class AuthUi(
     val locked: Boolean = false,
 )
 
-class AuthViewModel(private val repo: RushifyRepository) : ViewModel() {
+class AuthViewModel(private val repo: RushifyRepository, private val deviceName: String = com.rushify.mobile.data.DeviceInfo.name()) : ViewModel() {
     val ui = MutableStateFlow(AuthUi())
     private val session get() = repo.session
 
@@ -87,10 +87,11 @@ class AuthViewModel(private val repo: RushifyRepository) : ViewModel() {
             ui.update { it.copy(busy = true, error = null) }
             try {
                 // Username is sent exactly as typed (trim only): the server matches case-insensitively.
-                val token = repo.call { repo.api.login(LoginRequest(username.trim(), password)) }.accessToken
+                val tokens = repo.call { repo.api.login(LoginRequest(username.trim(), password, deviceName = deviceName)) }
+                val token = tokens.accessToken
                 val me = repo.call { repo.api.meWith("Bearer $token") }
                 repo.wipeCache()
-                session.saveLogin(token, me)
+                session.saveLogin(token, me, tokens)
                 ui.update { AuthUi(health = it.health) }
             } catch (e: ApiError.Locked) {
                 ui.update { it.copy(busy = false, locked = true, error = e.message) }

@@ -39,11 +39,65 @@ typealias Dec = @Serializable(with = BigDecimalSerializer::class) BigDecimal
 @Serializable
 data class Health(val status: String = "", val app: String = "", val version: String = "", @SerialName("git_sha") val gitSha: String? = null)
 
+/** `client=mobile` asks the server for a short access token plus a rotating refresh token (without it: the old 7-day token). */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class LoginRequest(val username: String, val password: String)
+data class LoginRequest(
+    val username: String,
+    val password: String,
+    @EncodeDefault val client: String = "mobile",
+    @SerialName("device_name") @EncodeDefault val deviceName: String = DeviceInfo.name(),
+    @EncodeDefault val platform: String = "android",
+)
+
+/** The device label shown in "Signed-in devices", e.g. "Google Pixel 10 (Android 16)". Never throws (Build fields are null in JVM unit tests). */
+object DeviceInfo {
+    fun name(
+        manufacturer: String? = runCatching { android.os.Build.MANUFACTURER }.getOrNull(),
+        model: String? = runCatching { android.os.Build.MODEL }.getOrNull(),
+        release: String? = runCatching { android.os.Build.VERSION.RELEASE }.getOrNull(),
+    ): String {
+        val m = manufacturer?.trim().orEmpty().replaceFirstChar { it.uppercase() }
+        val d = model?.trim().orEmpty()
+        val device = when {
+            d.isEmpty() -> m
+            m.isEmpty() || d.startsWith(m, ignoreCase = true) -> d.replaceFirstChar { it.uppercase() }
+            else -> "$m $d"
+        }.ifEmpty { "Android device" }
+        val v = release?.trim().orEmpty()
+        return (if (v.isEmpty()) device else "$device (Android $v)").take(80)
+    }
+}
+
+/** Login and refresh share this shape. Refresh fields are absent for a legacy (non-mobile) login. */
+@Serializable
+data class TokenResponse(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("token_type") val tokenType: String = "bearer",
+    @SerialName("expires_in") val expiresIn: Long? = null,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    @SerialName("refresh_expires_at") val refreshExpiresAt: String? = null,
+    @SerialName("session_expires_at") val sessionExpiresAt: String? = null,
+) {
+    /** Keeps the secrets out of logs and crash reports. */
+    override fun toString() = "TokenResponse(expiresIn=$expiresIn, refreshExpiresAt=$refreshExpiresAt, sessionExpiresAt=$sessionExpiresAt)"
+}
+
+@Serializable data class RefreshRequest(@SerialName("refresh_token") val refreshToken: String) { override fun toString() = "RefreshRequest()" }
+@Serializable data class LogoutRequest(@SerialName("refresh_token") val refreshToken: String) { override fun toString() = "LogoutRequest()" }
 
 @Serializable
-data class TokenResponse(@SerialName("access_token") val accessToken: String, @SerialName("token_type") val tokenType: String = "bearer")
+data class DeviceItem(
+    val id: String,
+    @SerialName("device_name") val deviceName: String = "",
+    val platform: String = "",
+    @SerialName("signed_in_at") val signedInAt: String? = null,
+    @SerialName("last_used_at") val lastUsedAt: String? = null,
+    @SerialName("session_expires_at") val sessionExpiresAt: String? = null,
+    val current: Boolean = false,
+)
+
+@Serializable data class DeviceList(val devices: List<DeviceItem> = emptyList())
 
 @Serializable
 data class Me(

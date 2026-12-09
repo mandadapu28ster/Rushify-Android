@@ -112,4 +112,21 @@ class AuthViewModelTest {
         assertNotNull(AuthViewModel.versionWarning(Health(version = "2.0.0")))
         assertNotNull(AuthViewModel.versionWarning(Health(version = "")))
     }
+
+    @Test fun mobileLoginSendsClientDeviceAndPlatformAndStoresTheRefreshToken() {
+        vm = AuthViewModel(env.repo, deviceName = "Google Pixel 10")
+        env.route("POST", "/api/auth/login") { env.ok("""{"access_token":"acc-1","token_type":"bearer","expires_in":3600,"refresh_token":"rfr_abc","refresh_expires_at":"2027-01-01T00:00:00Z","session_expires_at":"2027-12-01T00:00:00Z"}""") }
+        env.route("GET", "/api/auth/me") { env.ok(fixture("me.json")) }
+        vm.login("u", "pw"); await { env.session.current.loggedIn }
+        val body = env.written.first { it.startsWith("POST /api/auth/login") }
+        assertTrue(body, body.contains("\"client\":\"mobile\"") && body.contains("\"device_name\":\"Google Pixel 10\"") && body.contains("\"platform\":\"android\""))
+        assertEquals("rfr_abc", env.session.current.refreshToken); assertTrue(env.session.current.accessExpiresAtMs!! > System.currentTimeMillis())
+    }
+
+    @Test fun loginWithoutRefreshFieldsStaysAWorkingLegacySession() {
+        env.route("POST", "/api/auth/login") { env.ok("""{"access_token":"jwt-1"}""") }
+        env.route("GET", "/api/auth/me") { env.ok(fixture("me.json")) }
+        vm.login("u", "pw"); await { env.session.current.loggedIn }
+        assertEquals(null, env.session.current.refreshToken); assertEquals("jwt-1", env.session.current.token)
+    }
 }

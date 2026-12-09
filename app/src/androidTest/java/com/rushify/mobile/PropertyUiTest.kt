@@ -459,20 +459,75 @@ class PropertyUiTest {
         assertEquals(0, env.fullPaths.count { it.contains("/lookup/") })
     }
 
-    @Test fun lookupListsAddressesAndUprnsAndPickingFillsTheFields() {
-        openAdd(); type("pf_postcode", "ox11 6gs"); click("pf_lookup")
-        waitTag("pf_lookup_status"); waitText("3 registered addresses found.")
-        click("pf_addr_picker"); waitTag("pf_addr_1"); waitText("Flat 2 14 Example Road Didcot")
-        rule.onNodeWithTag("pf_addr_1").performClick()
-        waitFor { runCatching { rule.onNodeWithTag("pf_address").assertTextContains("12 Example Road Didcot") }.isSuccess }
-        rule.onNodeWithTag("pf_uprn").assertTextContains("100120012345")           // matched by position
-        click("pf_uprn_picker"); waitTag("pf_uprn_2"); rule.onNodeWithTag("pf_uprn_2").performClick()
-        waitFor { runCatching { rule.onNodeWithTag("pf_uprn").assertTextContains("100120012350") }.isSuccess }
+    private fun lookupJson(n: Int, withUprns: Boolean = true): String {
+        val addr = (1..n).map { "$it High Street Didcot" }
+        return """{"success":true,"postcode":"OX11 6GS","addresses":[${addr.joinToString(",") { "\"$it\"" }}],"property_details":{},"uprns":[${if (withUprns) addr.indices.joinToString(",") { "\"U${1000 + it}\"" } else ""}]}"""
+    }
+    private fun lookedUp(json: String = fixture("property_lookup.json")) {
+        routes(); env.route("GET", "/api/property/lookup/OX116GS") { env.ok(json) }
+        show(); waitTag("property_address"); click("property_add_home"); waitTag("property_form")
+        type("pf_postcode", "ox11 6gs"); click("pf_lookup"); waitTag("pf_lookup_status")
+    }
+
+    @Test fun lookupShowsAFilterAndTheAddressesAndPickingCollapsesTheListIntoASelectedCard() {
+        lookedUp(); waitText("3 registered addresses found.")
+        waitTag("pf_filter"); waitTag("pf_addresses"); waitTag("pf_addr_0"); waitTag("pf_addr_1"); waitTag("pf_addr_2"); waitText("Flat 2 14 Example Road Didcot")
+        assertFalse(tagged("pf_selected")); assertFalse(tagged("pf_uprn_picker"))          // no separate UPRN list while addresses exist
+        click("pf_addr_1")
+        waitTag("pf_selected"); waitFor(3_000) { !tagged("pf_addresses") }
+        assertFalse(tagged("pf_addr_0")); assertFalse(tagged("pf_addr_1")); assertFalse(tagged("pf_filter"))
+        rule.onNodeWithTag("pf_selected_address").assertTextContains("12 Example Road Didcot"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012345")   // matched by position
+        rule.onNodeWithTag("pf_address").assertTextContains("12 Example Road Didcot"); rule.onNodeWithTag("pf_uprn").assertTextContains("100120012345")
+        waitTag("pf_staged"); waitTag("pf_autofill")                                          // the completion record sits right under the card
+    }
+
+    @Test fun changeAddressReopensTheListAndAnotherPickReplacesTheSelection() {
+        lookedUp(); click("pf_addr_1"); waitTag("pf_selected")
+        click("pf_change_address"); waitTag("pf_addresses"); waitTag("pf_filter"); assertFalse(tagged("pf_selected"))
+        click("pf_addr_2"); waitTag("pf_selected")
+        rule.onNodeWithTag("pf_selected_address").assertTextContains("Flat 2 14 Example Road Didcot"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012350")
+    }
+
+    @Test fun filterNarrowsTheListByTokensAnyOrderAndCaseAndKeepsTheOriginalPosition() {
+        lookedUp()
+        type("pf_filter", "FLAT  road")
+        waitFor(3_000) { !tagged("pf_addr_0") && !tagged("pf_addr_1") }; waitTag("pf_addr_2")
+        click("pf_addr_2"); waitTag("pf_selected"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012350")   // index 2 in the full list, not 0 in the filtered one
+    }
+
+    @Test fun filterWithNoMatchSaysSoAndClearingItBringsTheListBack() {
+        lookedUp()
+        type("pf_filter", "zzz"); waitTag("pf_no_match"); waitText("No address matches"); assertFalse(tagged("pf_addr_0"))
+        rule.onNodeWithTag("pf_filter").performTextClearance(); waitFor(3_000) { tagged("pf_addr_0") && !tagged("pf_no_match") }
+    }
+
+    @Test fun moreThanSixAddressesShowSixAndTheNarrowHint() {
+        lookedUp(lookupJson(9)); waitText("9 registered addresses found.")
+        (0..5).forEach { waitTag("pf_addr_$it") }; assertFalse(tagged("pf_addr_6")); assertFalse(tagged("pf_addr_8"))
+        waitTag("pf_filter_hint"); waitText("Showing 6 of 9: type a house number or street to narrow")
+        type("pf_filter", "9 high"); waitFor(3_000) { tagged("pf_addr_8") && !tagged("pf_addr_0") }; assertFalse(tagged("pf_filter_hint"))
+        click("pf_addr_8"); waitTag("pf_selected"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: U1008")
+    }
+
+    @Test fun uprnOnlyLookupKeepsTheUprnListAndNoAddressChooser() {
+        lookedUp("""{"success":true,"postcode":"OX11 6GS","addresses":[],"property_details":{},"uprns":["U1","U2"]}""")
+        waitTag("pf_uprn_picker"); assertFalse(tagged("pf_filter")); assertFalse(tagged("pf_addresses"))
+        click("pf_uprn_picker"); waitTag("pf_uprn_1"); rule.onNodeWithTag("pf_uprn_1").performClick()
+        waitFor { runCatching { rule.onNodeWithTag("pf_uprn").assertTextContains("U2") }.isSuccess }
+    }
+
+    @Test fun typingInTheAddressFieldAfterPickingKeepsTheCardAndTheFormWorking() {
+        env.route("POST", "/api/property") { env.ok(list) }
+        lookedUp(); click("pf_addr_1"); waitTag("pf_selected")
+        type("pf_address", "My own address")
+        rule.onNodeWithTag("pf_selected_address").assertTextContains("12 Example Road Didcot")
+        click("pf_save"); waitFor { posted("POST /api/property {").size == 1 }
+        assertTrue(posted("POST /api/property {").single().contains("\"address_line\":\"My own address\""))
     }
 
     @Test fun soldRecordOffersAutoFillThatSetsPriceDepositDateAndType() {
         openAdd(); type("pf_postcode", "OX11 6GS"); click("pf_lookup"); waitTag("pf_lookup_status")
-        click("pf_addr_picker"); click("pf_addr_2")                                  // the flat, sold for £180,000 in May 2020
+        click("pf_addr_2")                                                             // the flat, sold for £180,000 in May 2020
         waitTag("pf_sold_record"); waitText("Last sold £180,000 on 20 May 2020")
         click("pf_autofill")
         waitFor { runCatching { rule.onNodeWithTag("pf_price").assertTextContains("180000") }.isSuccess }
@@ -481,9 +536,9 @@ class PropertyUiTest {
 
     @Test fun addressWithoutASoldRecordShowsNoAutoFill() {
         openAdd(); type("pf_postcode", "OX11 6GS"); click("pf_lookup"); waitTag("pf_lookup_status")
-        click("pf_addr_picker"); click("pf_addr_0")
+        click("pf_addr_0")
         waitFor { runCatching { rule.onNodeWithTag("pf_address").assertTextContains("10 Example Road Didcot") }.isSuccess }
-        assertFalse(tagged("pf_sold_record")); assertFalse(tagged("pf_autofill"))
+        waitTag("pf_selected"); assertFalse(tagged("pf_sold_record")); assertFalse(tagged("pf_autofill")); assertFalse(tagged("pf_staged"))
     }
 
     @Test fun lookupRateLimit429AndInvalid422ShowTheirMessages() {
@@ -499,7 +554,7 @@ class PropertyUiTest {
     @Test fun lookupWithNoAddressesTellsTheUserToTypeOne() {
         routes(); env.route("GET", "/api/property/lookup/OX116GS") { env.ok("""{"success":true,"postcode":"OX11 6GS","addresses":[],"property_details":{},"uprns":[]}""") }
         show(); waitTag("property_address"); click("property_add_home"); type("pf_postcode", "OX11 6GS"); click("pf_lookup")
-        waitText("No registered addresses found for this postcode. Type the address below."); assertFalse(tagged("pf_addr_picker"))
+        waitText("No registered addresses found for this postcode. Type the address below."); assertFalse(tagged("pf_addresses")); assertFalse(tagged("pf_filter"))
     }
 
     @Test fun propertyTypeChipsSelectExactlyOneAndAreSent() {

@@ -6,7 +6,7 @@ Run: `./gradlew :app:connectedDebugAndroidTest --offline` (or `scripts/emu.sh te
 Honesty note: Property and app navigation are mapped control by control. Older screens are mapped per test class (by screen and behaviour); I did not re-audit every
 single control of those older classes, so rows marked "by class" mean "covered by the named class's tests", not "every control verified".
 
-## Property (Beta): `PropertyUiTest` (51 tests)
+## Property (Beta): `PropertyUiTest` (57 tests)
 
 | Screen / control | Test(s) |
 |---|---|
@@ -33,7 +33,7 @@ single control of those older classes, so rows marked "by class" mean "covered b
 | Sync Live Data; refresh failure keeps data | syncLiveDataRecalculatesTheActiveHome, refreshFailureKeepsTheLastData... |
 | Remove: dialog cancel / confirm, last home to empty state | removeAsksFirstCancel..., removingTheLastHomeLeavesTheEmptyState |
 | Settings form prefill, save body (id + fields), Cancel, back chevron, Remove in form | settingsOpensTheForm..., savingAnEditSends..., cancelAndTheBackChevron..., removeFromInsideTheForm... |
-| Add form defaults, validation (postcode, all limits), lookup (bad, ok, 429, 422, empty), address and UPRN pickers, auto-fill, type chips, interest-only switch, save (no id, switches to new home), server refusal keeps input | addFormStartsWith..., emptyPostcode..., everyServerLimit..., lookup* tests, soldRecordOffersAutoFill..., addressWithoutASoldRecord..., propertyTypeChips..., addingAHomePosts..., serverRefusalOnSave..., interestOnlySwitch... |
+| Add form defaults, validation (postcode, all limits), lookup (bad, ok, 429, 422, empty), address chooser (filter `pf_filter`, first 6 matches `pf_addr_<i>`, "Showing 6 of N" hint, "No address matches"), selected-home card (`pf_selected`, `pf_change_address`), UPRN-only list, auto-fill block (`pf_staged`), type chips, interest-only switch, save (no id, switches to new home), server refusal keeps input | addFormStartsWith..., emptyPostcode..., everyServerLimit..., lookup* tests, lookupShowsAFilterAndTheAddresses..., changeAddressReopensTheList..., filterNarrowsTheList..., filterWithNoMatch..., moreThanSixAddresses..., uprnOnlyLookup..., typingInTheAddressFieldAfterPicking..., soldRecordOffersAutoFill..., addressWithoutASoldRecord..., propertyTypeChips..., addingAHomePosts..., serverRefusalOnSave..., interestOnlySwitch... |
 
 ## App shell and navigation: `AppNavigationUiTest` (28 tests, real MainActivity/AppRoot)
 

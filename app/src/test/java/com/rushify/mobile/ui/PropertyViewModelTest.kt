@@ -132,6 +132,21 @@ class PropertyViewModelTest {
         vm.autoFill(); assertEquals("300000", vm.ui.value.form!!.form.price); assertEquals("60000", vm.ui.value.form!!.form.deposit)
     }
 
+    @Test fun pickingCollapsesTheListFiltersResetAndChangeAddressReopensIt() {
+        routes(); env.route("GET", "/api/property/lookup/OX116GS") { env.ok(fixture("property_lookup.json")) }
+        val vm = PropertyViewModel(env.repo); vm.load(); await(vm.ui) { it.calc != null }
+        vm.openAdd(); vm.edit { it.copy(postcode = "OX11 6GS") }; vm.lookup(); await(vm.ui) { it.form?.lookup?.result != null }
+        vm.setFilter("example"); assertEquals("example", vm.ui.value.form!!.filter); assertNull(vm.ui.value.form!!.picked)
+        vm.pickAddressAt(1)
+        var f = vm.ui.value.form!!
+        assertEquals("", f.filter); assertEquals("12 Example Road Didcot", f.picked!!.address); assertEquals("100120012345", f.picked!!.uprn); assertEquals("100120012345", f.form.uprn)
+        vm.edit { it.copy(addressLine = "My own text") }                      // typing in the free-text field does not disturb the card
+        f = vm.ui.value.form!!; assertEquals("My own text", f.form.addressLine); assertEquals("12 Example Road Didcot", f.picked!!.address)
+        vm.changeAddress(); f = vm.ui.value.form!!; assertNull(f.picked); assertEquals("My own text", f.form.addressLine)
+        vm.pickAddress("Flat 2 14 Example Road Didcot"); assertEquals("100120012350", vm.ui.value.form!!.picked!!.uprn)
+        vm.lookup(); await(vm.ui) { it.form?.lookup?.result != null && it.form?.picked == null }   // a new lookup starts over
+    }
+
     @Test fun lookupRejectsABadPostcodeLocallyAndShowsRateLimits() {
         routes(); val vm = PropertyViewModel(env.repo); vm.load(); await(vm.ui) { it.calc != null }
         vm.openAdd(); vm.edit { it.copy(postcode = "NOPE") }; vm.lookup()

@@ -87,6 +87,40 @@ class PropertyLogicTest {
         assertEquals("100120012340", unsold.uprn); assertNull(unsold.sold)
         assertNull(PropertyRules.pickAddress(lookup, "Not in list").uprn)
     }
+    // ---- address filter ----
+    private val streets = listOf("10 Example Road Didcot", "12 Example Road Didcot", "Flat 2 14 Example Road Didcot", "3 High Street Didcot", "5 HIGH STREET Didcot", "7 High Street Didcot", "9 High Street Didcot", "11 High Street Didcot", "13 High Street Didcot")
+    @Test fun emptyOrBlankQueryMatchesEverythingButShowsOnlyTheFirstSix() {
+        val r = PropertyRules.filterAddresses(streets, "   ")
+        assertEquals(9, r.totalMatches); assertEquals(6, r.visible.size); assertTrue(r.hasMore); assertEquals((0..5).toList(), r.visible.map { it.index })
+        assertEquals("Showing 6 of 9: type a house number or street to narrow", PropertyRules.filterHint(r))
+    }
+    @Test fun matchingIsCaseInsensitiveTrimmedAndTokensCanBeInAnyOrder() {
+        assertEquals(listOf(3, 4, 5, 6, 7, 8), PropertyRules.filterAddresses(streets, "  high STREET ").visible.map { it.index })
+        assertEquals(listOf(1), PropertyRules.filterAddresses(streets, "road 12").visible.map { it.index })
+        assertEquals(listOf(2), PropertyRules.filterAddresses(streets, "flat 14").visible.map { it.index })
+    }
+    @Test fun everyTokenMustMatch() = assertEquals(0, PropertyRules.filterAddresses(streets, "12 high").totalMatches)
+    @Test fun noMatchGivesAnEmptyListAndNoHint() {
+        val r = PropertyRules.filterAddresses(streets, "zzz"); assertTrue(r.visible.isEmpty()); assertEquals(0, r.totalMatches); assertNull(PropertyRules.filterHint(r)); assertEquals("No address matches", PropertyRules.NO_ADDRESS_MATCH)
+    }
+    @Test fun fewMatchesShowNoHintAndNeverMoreThanTheCap() {
+        val r = PropertyRules.filterAddresses(streets, "example"); assertEquals(3, r.totalMatches); assertFalse(r.hasMore); assertNull(PropertyRules.filterHint(r))
+        assertEquals(6, PropertyRules.filterAddresses(List(40) { "$it Long Lane" }, "lane").visible.size)
+        assertEquals(40, PropertyRules.filterAddresses(List(40) { "$it Long Lane" }, "lane").totalMatches)
+    }
+    @Test fun theOriginalIndexIsKeptSoTheUprnStillMatchesByPositionAfterFiltering() {
+        val look = PropertyLookup(success = true, addresses = streets, uprns = streets.indices.map { "UPRN$it" })
+        val m = PropertyRules.filterAddresses(streets, "7 high").visible.single()
+        assertEquals(5, m.index); assertEquals("7 High Street Didcot", m.text)
+        val pick = PropertyRules.pickAt(look, m.index)!!
+        assertEquals("7 High Street Didcot", pick.address); assertEquals("UPRN5", pick.uprn)
+        assertNull(PropertyRules.pickAt(look, 99)); assertNull(PropertyRules.pickAt(look.copy(uprns = emptyList()), 1)!!.uprn)
+    }
+    @Test fun pickingByPositionHandlesDuplicateAddressText() {
+        val look = PropertyLookup(success = true, addresses = listOf("1 A St", "1 A St"), uprns = listOf("U0", "U1"))
+        assertEquals("U1", PropertyRules.pickAt(look, 1)!!.uprn)
+    }
+
     @Test fun autoFillUsesPriceTwentyPercentDepositMonthAndType() {
         val f = PropertyRules.autoFill(good, lookup.propertyDetails.getValue("12 Example Road Didcot"))
         assertEquals("300000", f.price); assertEquals("60000", f.deposit); assertEquals("2022-01", f.date); assertEquals("semi-detached", f.propertyType)

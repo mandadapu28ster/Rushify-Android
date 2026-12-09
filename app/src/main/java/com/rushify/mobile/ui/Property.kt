@@ -4,6 +4,8 @@ package com.rushify.mobile.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +69,10 @@ data class PropertyFormUi(
     val lookup: LookupUi = LookupUi(),
     /** Sold record of the chosen registered address, offered for auto-fill. */
     val sold: PropertyAddressDetail? = null,
+    /** Text typed into the address filter after a lookup. */
+    val filter: String = "",
+    /** The registered address the user picked, which collapses the list into a "selected home" card; null while choosing. */
+    val picked: PropertyRules.AddressPick? = null,
 )
 
 data class PropertyUi(
@@ -198,7 +204,7 @@ class PropertyViewModel(private val repo: RushifyRepository) : ViewModel() {
             return
         }
         if (ui.value.form?.lookup?.loading == true) return
-        ui.update { s -> s.copy(form = s.form?.copy(lookup = LookupUi(loading = true))) }
+        ui.update { s -> s.copy(form = s.form?.copy(lookup = LookupUi(loading = true), filter = "", picked = null)) }
         viewModelScope.launch {
             val res = try { Result.success(repo.propertyLookup(PropertyRules.compactPostcode(f.postcode))) } catch (e: ApiError) { Result.failure(e) }
             ui.update { s ->
@@ -208,12 +214,24 @@ class PropertyViewModel(private val repo: RushifyRepository) : ViewModel() {
         }
     }
 
-    fun pickAddress(address: String) = ui.update { s ->
+    fun pickAddress(address: String) {
+        val look = ui.value.form?.lookup?.result ?: return
+        val i = look.addresses.indexOf(address)
+        if (i >= 0) pickAddressAt(i)
+    }
+
+    /** Fills address + the UPRN at the same position, clears the filter and collapses the list into the selected card. */
+    fun pickAddressAt(index: Int) = ui.update { s ->
         val fu = s.form ?: return@update s
         val look = fu.lookup.result ?: return@update s
-        val pick = PropertyRules.pickAddress(look, address)
-        s.copy(form = fu.copy(form = fu.form.copy(addressLine = pick.address, uprn = pick.uprn ?: fu.form.uprn), sold = pick.sold, errors = emptyMap(), error = null))
+        val pick = PropertyRules.pickAt(look, index) ?: return@update s
+        s.copy(form = fu.copy(form = fu.form.copy(addressLine = pick.address, uprn = pick.uprn ?: fu.form.uprn), sold = pick.sold, picked = pick, filter = "", errors = emptyMap(), error = null))
     }
+
+    fun setFilter(q: String) = ui.update { s -> s.copy(form = s.form?.copy(filter = q)) }
+
+    /** "Change address": reopens the list (the typed or picked address stays until another is chosen). */
+    fun changeAddress() = ui.update { s -> s.copy(form = s.form?.copy(picked = null, filter = "")) }
 
     fun pickUprn(uprn: String) = edit { it.copy(uprn = uprn) }
 
@@ -541,6 +559,9 @@ private fun FieldE(label: String, value: String, onChange: (String) -> Unit, tag
 @Composable
 private fun PropertyForm(vm: PropertyViewModel, fu: PropertyFormUi) {
     val f = fu.form
+    val priceInView = remember { BringIntoViewRequester() }
+    // After picking an address the list collapses; scroll (animated) so the next field, the purchase price, is on screen. No keyboard.
+    LaunchedEffect(fu.picked) { if (fu.picked != null) { kotlinx.coroutines.delay(50); priceInView.bringIntoView() } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp).testTag("property_form"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (f.isEdit) "Property settings" else "Add a home", color = RColors.Text, fontSize = 20.sp)
         fu.error?.let { Banner(it, RColors.Loss, Modifier.testTag("pf_error")) }
@@ -550,20 +571,24 @@ private fun PropertyForm(vm: PropertyViewModel, fu: PropertyFormUi) {
         fu.lookup.error?.let { Banner(it, RColors.Warn, Modifier.testTag("pf_lookup_error")) }
         fu.lookup.result?.let { r ->
             Muted(if (r.addresses.isEmpty()) "No registered addresses found for this postcode. Type the address below." else "${r.addresses.size} registered addresses found.", Modifier.testTag("pf_lookup_status"))
-            if (r.addresses.isNotEmpty()) PickerButton("pf_addr_picker", "Choose registered address", f.addressLine, r.addresses, "pf_addr_") { vm.pickAddress(r.addresses[it]) }
-            if (r.uprns.isNotEmpty()) PickerButton("pf_uprn_picker", "Choose matching UPRN", f.uprn, r.uprns, "pf_uprn_") { vm.pickUprn(r.uprns[it]) }
+            if (r.addresses.isNotEmpty()) {
+                val pick = fu.picked
+                if (pick != null) SelectedHome(pick, vm::changeAddress) else AddressChooser(r.addresses, fu.filter, vm::setFilter, vm::pickAddressAt)
+            } else if (r.uprns.isNotEmpty()) PickerButton("pf_uprn_picker", "Choose matching UPRN", f.uprn, r.uprns, "pf_uprn_") { vm.pickUprn(r.uprns[it]) }
         }
         FieldE("Address line (or type your own)", f.addressLine, { v -> vm.edit { it.copy(addressLine = v) } }, "pf_address", fu.errors, "address")
         FieldE("Ordnance Survey UPRN (optional)", f.uprn, { v -> vm.edit { it.copy(uprn = v) } }, "pf_uprn", fu.errors, "uprn", number = true, hint = "e.g. 100120012345")
         fu.sold?.let { sd ->
-            Banner("Last sold ${PropertyFmt.gbp(sd.lastSoldPrice)} on ${PropertyFmt.date(sd.lastSoldDate)}", RColors.Accent, Modifier.testTag("pf_sold_record"))
-            SecondaryButton(vm::autoFill, modifier = Modifier.fillMaxWidth().testTag("pf_autofill")) { Text("Auto-fill from Land Registry") }
+            Column(Modifier.testTag("pf_staged"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Banner("Last sold ${PropertyFmt.gbp(sd.lastSoldPrice)} on ${PropertyFmt.date(sd.lastSoldDate)}", RColors.Accent, Modifier.testTag("pf_sold_record"))
+                SecondaryButton(vm::autoFill, modifier = Modifier.fillMaxWidth().testTag("pf_autofill")) { Text("Auto-fill from Land Registry") }
+            }
         }
         Text("Property type (HPI sub-index)", color = RColors.Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PropertyRules.TYPES.forEach { (value, label) -> Chip(label, selected = f.propertyType == value, tag = "pf_type_$value") { vm.edit { it.copy(propertyType = value) } } }
         }
-        FieldE("Purchase price (£)", f.price, { v -> vm.edit { it.copy(price = v) } }, "pf_price", fu.errors, "price", number = true)
+        Box(Modifier.bringIntoViewRequester(priceInView)) { FieldE("Purchase price (£)", f.price, { v -> vm.edit { it.copy(price = v) } }, "pf_price", fu.errors, "price", number = true) }
         FieldE("Purchase date (YYYY-MM)", f.date, { v -> vm.edit { it.copy(date = v) } }, "pf_date", fu.errors, "date", hint = "2022-01")
         FieldE("Cash deposit (£)", f.deposit, { v -> vm.edit { it.copy(deposit = v) } }, "pf_deposit", fu.errors, "deposit", number = true)
         FieldE("Interest rate (% p.a.)", f.rate, { v -> vm.edit { it.copy(rate = v) } }, "pf_rate", fu.errors, "rate", number = true)
@@ -581,6 +606,31 @@ private fun PropertyForm(vm: PropertyViewModel, fu: PropertyFormUi) {
         Button(vm::save, enabled = !fu.saving, modifier = Modifier.fillMaxWidth().testTag("pf_save")) { Text(if (fu.saving) "Saving…" else if (f.isEdit) "Save changes" else "Add home") }
         SecondaryButton(vm::closeForm, modifier = Modifier.fillMaxWidth().testTag("pf_cancel")) { Text("Cancel") }
         if (f.isEdit) SecondaryButton({ f.id?.let(vm::requestDelete) }, destructive = true, modifier = Modifier.fillMaxWidth().testTag("pf_delete")) { Text("Remove this home") }
+    }
+}
+
+/** After a lookup: a filter field and only the first few matches, so the form never fills with a long list. */
+@Composable
+private fun AddressChooser(addresses: List<String>, query: String, onQuery: (String) -> Unit, onPick: (Int) -> Unit) {
+    val res = PropertyRules.filterAddresses(addresses, query)
+    Field("Filter by house number or street", query, onQuery, "pf_filter")
+    Column(Modifier.testTag("pf_addresses"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        res.visible.forEach { m ->
+            RCard(Modifier.testTag("pf_addr_${m.index}"), onClick = { onPick(m.index) }) { Text(m.text, color = RColors.Text, fontSize = 15.sp) }
+        }
+        if (res.visible.isEmpty()) Muted(PropertyRules.NO_ADDRESS_MATCH, Modifier.testTag("pf_no_match"))
+        PropertyRules.filterHint(res)?.let { Muted(it, Modifier.testTag("pf_filter_hint")) }
+    }
+}
+
+/** The collapsed state after picking: the chosen home, its UPRN when matched, and a way back to the list. */
+@Composable
+private fun SelectedHome(pick: PropertyRules.AddressPick, onChange: () -> Unit) {
+    RCard(Modifier.testTag("pf_selected")) {
+        Text("Selected home", color = RColors.Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(pick.address, color = RColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pf_selected_address"))
+        pick.uprn?.let { Muted("UPRN: $it", Modifier.testTag("pf_selected_uprn")) }
+        TextButton(onChange, modifier = Modifier.testTag("pf_change_address")) { Text("Change address") }
     }
 }
 

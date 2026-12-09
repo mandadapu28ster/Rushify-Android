@@ -137,6 +137,33 @@ object PropertyRules {
         return AddressPick(address, look.uprns.getOrNull(idx), d?.takeIf { (it.lastSoldPrice ?: 0.0) > 0 })
     }
 
+    /** One registered address that matches the filter, with its position in the full lookup list (the UPRN is matched by that position). */
+    data class AddressMatch(val index: Int, val text: String)
+    data class AddressFilter(val visible: List<AddressMatch>, val totalMatches: Int) {
+        val hasMore get() = totalMatches > visible.size
+    }
+    const val ADDRESS_PAGE = 6
+
+    /**
+     * Narrows the registered addresses: every whitespace-separated token of [query] must appear (case-insensitive, any order);
+     * an empty query matches everything. Only the first [limit] matches are returned, each with its ORIGINAL index.
+     */
+    fun filterAddresses(addresses: List<String>, query: String, limit: Int = ADDRESS_PAGE): AddressFilter {
+        val tokens = query.trim().lowercase(Locale.UK).split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val all = addresses.mapIndexedNotNull { i, a -> if (tokens.all { a.lowercase(Locale.UK).contains(it) }) AddressMatch(i, a) else null }
+        return AddressFilter(all.take(limit), all.size)
+    }
+
+    fun filterHint(f: AddressFilter): String? = if (f.hasMore) "Showing ${f.visible.size} of ${f.totalMatches}: type a house number or street to narrow" else null
+    const val NO_ADDRESS_MATCH = "No address matches"
+
+    /** Picking by position (the same address text can appear twice), UPRN matched by that position. */
+    fun pickAt(look: PropertyLookup, index: Int): AddressPick? {
+        val address = look.addresses.getOrNull(index) ?: return null
+        val d = look.propertyDetails[address]
+        return AddressPick(address, look.uprns.getOrNull(index), d?.takeIf { (it.lastSoldPrice ?: 0.0) > 0 })
+    }
+
     /** "Auto-fill from Land Registry": price, 20% deposit, sale month and property type from the staged sold record. */
     fun autoFill(f: Form, s: PropertyAddressDetail): Form {
         var n = f

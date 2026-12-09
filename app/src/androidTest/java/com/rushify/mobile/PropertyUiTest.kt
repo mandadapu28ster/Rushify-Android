@@ -71,6 +71,8 @@ class PropertyUiTest {
     private fun caption(text: String) = waitFor(5_000) { runCatching { rule.onNodeWithTag("property_view_caption").assertTextContains(text, substring = true) }.isSuccess }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performScrollTo().performTextClearance(); rule.onNodeWithTag(tag).performTextInput(text) }
     private fun waitFor(ms: Long = 10_000, cond: () -> Boolean) = rule.waitUntil(ms, cond)
+    /** Merged tests run several independent checks on one screen: a failure is rethrown naming the section (the control or panel). */
+    private fun <T> section(name: String, block: () -> T): T = try { block() } catch (t: Throwable) { throw AssertionError("[$name] ${t.message}", t) }
     private fun posted(prefix: String) = env.written.filter { it.startsWith(prefix) }
 
     private fun routes(listJson: String = list, calcBody: () -> String = { calcJson }) {
@@ -97,13 +99,19 @@ class PropertyUiTest {
         rule.setContent { RushifyTheme { MoreScreen(env.session, false, {}, false, {}, false, false, {}, true, {}, {}, onOpen, 0) } }
     }
 
-    @Test fun propertyRowAndGreenBetaBadgeAreShownWhenTheServerFlagIsTrue() {
-        more(beta = true)
-        waitTag("menu_Property"); waitText("Property")
-        // The row is one clickable, so its children only exist in the unmerged tree.
-        waitFor(3_000) { rule.onAllNodes(hasTestTag("beta_badge"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("menu_Property").assertTextContains("Beta", substring = true)
+    @Test fun propertyRowShowsWithGreenBetaBadgeOpensThePropertyAndFollowsTheSessionGate() {
+        var opened: Dest? = null
+        more(beta = true) { opened = it }
+        section("row and beta badge") {
+            waitTag("menu_Property"); waitText("Property")
+            // The row is one clickable, so its children only exist in the unmerged tree.
+            waitFor(3_000) { rule.onAllNodes(hasTestTag("beta_badge"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("menu_Property").assertTextContains("Beta", substring = true)
+        }
+        section("tapping the row opens Property") { click("menu_Property"); waitFor(3_000) { opened == Dest.Property } }
+        section("gate follows the session live") { env.session.setPropertyBeta(false); waitFor(3_000) { !tagged("menu_Property") } }
     }
+
 
     @Test fun propertyRowIsHiddenWhenTheServerFlagIsFalse() {
         more(beta = false)
@@ -114,18 +122,6 @@ class PropertyUiTest {
         env.session.logout(); env.session.saveLogin("t", Me(id = 2, username = "boss", role = "admin", propertyBetaEnabled = false))
         rule.setContent { RushifyTheme { MoreScreen(env.session, false, {}, false, {}, false, false, {}, true, {}, {}, {}, 0) } }
         waitText("Admin account"); assertFalse(tagged("menu_Property"))
-    }
-
-    @Test fun tappingThePropertyRowOpensTheProperty() {
-        var opened: Dest? = null
-        more(beta = true) { opened = it }
-        click("menu_Property"); waitFor(3_000) { opened == Dest.Property }
-    }
-
-    @Test fun gateFollowsTheSessionWhileTheScreenIsOpen() {
-        more(beta = true); waitTag("menu_Property")
-        env.session.setPropertyBeta(false)
-        waitFor(3_000) { !tagged("menu_Property") }
     }
 
     // ================================================================ states
@@ -166,29 +162,96 @@ class PropertyUiTest {
         click("property_add_empty"); waitTag("property_form"); waitText("Add a home")
     }
 
-    @Test fun headerShowsTitleBetaBadgeAndTheActiveHomeLocation() {
-        showLoaded()
-        waitText("UK Property Equity"); waitTag("property_beta_badge"); waitText("Beta")
-        rule.onNodeWithTag("property_subtitle").assertTextContains("My Home: 12 Example Road Didcot, OX11 6GS • South East")
-    }
-
     // ================================================================ overview content
 
-    @Test fun overviewShowsTheFourStatCardsWithTheServersNumbers() {
+    @Test fun loadedOverviewShowsHeaderBannerStatsSoldRecordSalesHistoryMilestonesAttributionPortfolioAndAddChip() {
         showLoaded()
-        val s = calc.results!!.summary
-        rule.onNodeWithTag("stat_valuation").performScrollTo(); waitText(PropertyFmt.gbp(s.currentValuation)); waitText("Purchase: £300,000 (2022-01)")
-        waitText("${PropertyFmt.signedGbp(s.valuationChangeGbp)} (${PropertyFmt.signedPct(s.valuationChangePct)})")
-        rule.onNodeWithTag("stat_mortgage").performScrollTo(); waitText(PropertyFmt.gbp(s.currentMortgageBalance)); waitText("${PropertyFmt.gbp(s.principalPaidOff)} paid down"); waitText("Repayment: £1,334 / mo")
-        rule.onNodeWithTag("stat_equity").performScrollTo(); waitText(PropertyFmt.gbp(s.currentEquity)); waitText("${PropertyFmt.signedGbp(s.netEquityGain)} profit"); waitText("Original Cash Deposit: £60,000")
-        rule.onNodeWithTag("stat_ltv").performScrollTo(); waitText(PropertyFmt.pct(s.currentLtv)); waitText("Competitive Tier (60-75%)"); waitText("At Purchase: 80.0% LTV")
+        section("header: title, beta badge, location subtitle") {
+            waitText("UK Property Equity"); waitTag("property_beta_badge"); waitText("Beta")
+            rule.onNodeWithTag("property_subtitle").assertTextContains("My Home: 12 Example Road Didcot, OX11 6GS • South East")
+        }
+        section("address banner: UPRN and HPI month") {
+            rule.onNodeWithTag("property_uprn").assertTextContains("UPRN: 100120012345")
+            waitText("Official HPI: 2026-10 (Vale of White Horse)")
+        }
+        section("four stat cards") {
+            val s = calc.results!!.summary
+            rule.onNodeWithTag("stat_valuation").performScrollTo(); waitText(PropertyFmt.gbp(s.currentValuation)); waitText("Purchase: £300,000 (2022-01)")
+            waitText("${PropertyFmt.signedGbp(s.valuationChangeGbp)} (${PropertyFmt.signedPct(s.valuationChangePct)})")
+            rule.onNodeWithTag("stat_mortgage").performScrollTo(); waitText(PropertyFmt.gbp(s.currentMortgageBalance)); waitText("${PropertyFmt.gbp(s.principalPaidOff)} paid down"); waitText("Repayment: £1,334 / mo")
+            rule.onNodeWithTag("stat_equity").performScrollTo(); waitText(PropertyFmt.gbp(s.currentEquity)); waitText("${PropertyFmt.signedGbp(s.netEquityGain)} profit"); waitText("Original Cash Deposit: £60,000")
+            rule.onNodeWithTag("stat_ltv").performScrollTo(); waitText(PropertyFmt.pct(s.currentLtv)); waitText("Competitive Tier (60-75%)"); waitText("At Purchase: 80.0% LTV")
+        }
+        section("land registry sold record banner") {
+            rule.onNodeWithTag("property_sales_record").performScrollTo()
+            waitText("Official Land Registry Sold Record Found"); waitText("£300,000 on 14 Jan 2022"); waitText("Freehold • semi-detached")
+            waitText("capital growth since last sale", sub = true)
+        }
+        section("sales history button, dialog and Close") {
+            click("property_sales_history_btn")
+            waitTag("property_sales_dialog"); waitText("Land Registry Price Paid Sales History")
+            waitTag("sale_0"); waitTag("sale_1"); waitText("14 Jan 2022  ·  £300,000"); waitText("3 Aug 2015  ·  £245,000")
+            click("property_sales_close"); waitFor(3_000) { !tagged("property_sales_dialog") }
+        }
+        section("milestones") {
+            rule.onNodeWithTag("property_milestones").performScrollTo()
+            listOf(90, 85, 80, 75, 60).forEach { waitTag("milestone_$it") }
+            rule.onNodeWithTag("milestone_75").assertTextContains("Achieved", substring = true)
+            rule.onNodeWithTag("milestone_60").assertTextContains("Not yet", substring = true)
+            waitTag("milestone_next"); waitText("Next: 60% LTV (Lowest Market Rates). Pay down", sub = true)
+        }
+        section("attribution (four parts)") {
+            rule.onNodeWithTag("property_attribution").performScrollTo()
+            listOf("attr_growth", "attr_principal", "attr_deposit", "attr_interest").forEach { waitTag(it) }
+            waitText("1. Market price appreciation"); waitText("2. Mortgage capital paid off"); waitText("3. Initial cash deposit"); waitText("4. Mortgage interest paid to date")
+        }
+        section("portfolio toggle: totals, per-home rows, hides again") {
+            assertFalse(tagged("property_portfolio"))
+            click("property_portfolio_toggle")
+            waitTag("property_portfolio"); waitText("Full Property Portfolio Overview")
+            val p = calc.portfolio
+            waitText(PropertyFmt.gbp(p.totalValuation)); waitText(PropertyFmt.gbp(p.totalMortgage)); waitText(PropertyFmt.gbp(p.totalEquity)); waitText("2 / 3")
+            waitText("Combined assets across 2 homes · Portfolio LTV: ${PropertyFmt.pct(p.portfolioLtv)}")
+            waitTag("portfolio_item_home_1"); waitTag("portfolio_item_home_2")
+            click("property_portfolio_toggle"); waitFor(3_000) { !tagged("property_portfolio") }
+        }
+        section("Add Home chip shows the count and opens the form") {
+            waitText("Add Home (2/3)")
+            click("property_add_home"); waitTag("property_form"); waitText("Add a home")
+        }
     }
 
-    @Test fun addressBannerShowsUprnAndHpiMonth() {
+    @Test fun chartTapMovesTheReadoutViewSelectorSwitchesViewsAndOverpaymentPresetsDriveTheResults() {
         showLoaded()
-        rule.onNodeWithTag("property_uprn").assertTextContains("UPRN: 100120012345")
-        waitText("Official HPI: 2026-10 (Vale of White Horse)")
+        rule.onNodeWithTag("property_chart_card").performScrollTo()
+        section("tapping the chart moves the readout") {
+            waitTag("property_readout")
+            val last = calc.results!!.timeSeries.last().date
+            rule.onNodeWithTag("property_readout").assertTextContains(last, substring = true)
+            rule.onNodeWithContentDescription("Property equity chart").performTouchInput { click(Offset(width * 0.5f, height / 2f)) }
+            waitFor(3_000) { !(runCatching { rule.onNodeWithTag("property_readout").assertTextContains(last, substring = true) }.isSuccess) }
+        }
+        section("view selector: Historical, Projection, Overpayment") {
+            caption("Month by month actuals")
+            assertFalse(tagged("property_overpay_panel"))
+            click("view_Projection"); caption("5-year future projection")
+            waitTag("property_readout")
+            click("view_Overpayment"); caption("Overpayment early payoff"); waitTag("property_overpay_panel")
+            click("view_Historical"); waitFor(3_000) { !tagged("property_overpay_panel") }
+        }
+        section("overpayment presets and amount field") {
+            click("view_Overpayment")
+            waitTag("overpay_results")
+            val p = calc.property!!; val r = calc.results!!
+            fun expect(amount: Double) = PropertyFmt.gbp(PropertySim.simulate(r, p.annualInterestRate, p.isInterestOnly, amount).interestSaved)
+            rule.onNodeWithTag("overpay_input").assertTextContains("200"); waitText(expect(200.0))
+            click("overpay_preset_500"); waitText(expect(500.0)); rule.onNodeWithTag("overpay_input").assertTextContains("500")
+            click("overpay_preset_50"); waitText(expect(50.0)); click("overpay_preset_100"); waitText(expect(100.0))
+            type("overpay_input", "350"); waitText(expect(350.0))
+            type("overpay_input", "0"); waitText("£0"); waitText("Time saved"); waitText("0y 0m")
+        }
     }
+
 
     @Test fun uprnNotSetIsExplained() {
         val noUprn = calcJson.replace("\"uprn\":\"100120012345\"", "\"uprn\":null")
@@ -196,41 +259,10 @@ class PropertyUiTest {
         waitFor(5_000) { runCatching { rule.onNodeWithTag("property_uprn").assertTextContains("UPRN: Not set", substring = true) }.isSuccess }
     }
 
-    @Test fun landRegistrySoldRecordShowsPriceDateTenureAndGrowth() {
-        showLoaded()
-        rule.onNodeWithTag("property_sales_record").performScrollTo()
-        waitText("Official Land Registry Sold Record Found"); waitText("£300,000 on 14 Jan 2022"); waitText("Freehold • semi-detached")
-        waitText("capital growth since last sale", sub = true)
-    }
-
     @Test fun noSoldRecordMeansNoBannerAndNoSalesHistoryButton() {
         val none = calcJson.replace("\"has_record\":true", "\"has_record\":false")
         routes(calcBody = { none }); show(); waitTag("property_address")
         assertFalse(tagged("property_sales_record")); assertFalse(tagged("property_sales_history_btn"))
-    }
-
-    @Test fun salesHistoryButtonOpensTheDialogWithEveryTransactionAndCloseDismissesIt() {
-        showLoaded()
-        click("property_sales_history_btn")
-        waitTag("property_sales_dialog"); waitText("Land Registry Price Paid Sales History")
-        waitTag("sale_0"); waitTag("sale_1"); waitText("14 Jan 2022  ·  £300,000"); waitText("3 Aug 2015  ·  £245,000")
-        click("property_sales_close"); waitFor(3_000) { !tagged("property_sales_dialog") }
-    }
-
-    @Test fun milestonesListEveryThresholdAchievedOrNotYetWithTheNextTarget() {
-        showLoaded()
-        rule.onNodeWithTag("property_milestones").performScrollTo()
-        listOf(90, 85, 80, 75, 60).forEach { waitTag("milestone_$it") }
-        rule.onNodeWithTag("milestone_75").assertTextContains("Achieved", substring = true)
-        rule.onNodeWithTag("milestone_60").assertTextContains("Not yet", substring = true)
-        waitTag("milestone_next"); waitText("Next: 60% LTV (Lowest Market Rates). Pay down", sub = true)
-    }
-
-    @Test fun attributionShowsAllFourPartsWithShares() {
-        showLoaded()
-        rule.onNodeWithTag("property_attribution").performScrollTo()
-        listOf("attr_growth", "attr_principal", "attr_deposit", "attr_interest").forEach { waitTag(it) }
-        waitText("1. Market price appreciation"); waitText("2. Mortgage capital paid off"); waitText("3. Initial cash deposit"); waitText("4. Mortgage interest paid to date")
     }
 
     @Test fun hideBalancesMasksAmountsAndHidesTheChart() {
@@ -241,40 +273,6 @@ class PropertyUiTest {
     }
 
     // ================================================================ chart and overpayment
-
-    @Test fun viewSelectorSwitchesBetweenHistoricalProjectionAndOverpayment() {
-        showLoaded()
-        rule.onNodeWithTag("property_chart_card").performScrollTo()
-        caption("Month by month actuals")
-        assertFalse(tagged("property_overpay_panel"))
-        click("view_Projection"); caption("5-year future projection")
-        waitTag("property_readout")
-        click("view_Overpayment"); caption("Overpayment early payoff"); waitTag("property_overpay_panel")
-        click("view_Historical"); waitFor(3_000) { !tagged("property_overpay_panel") }
-    }
-
-    @Test fun tappingTheChartMovesTheReadout() {
-        showLoaded()
-        rule.onNodeWithTag("property_chart_card").performScrollTo()
-        waitTag("property_readout")
-        val last = calc.results!!.timeSeries.last().date
-        rule.onNodeWithTag("property_readout").assertTextContains(last, substring = true)
-        rule.onNodeWithContentDescription("Property equity chart").performTouchInput { click(Offset(width * 0.5f, height / 2f)) }
-        waitFor(3_000) { !(runCatching { rule.onNodeWithTag("property_readout").assertTextContains(last, substring = true) }.isSuccess) }
-    }
-
-    @Test fun overpaymentPresetsAndTheAmountFieldDriveTheResults() {
-        showLoaded()
-        click("view_Overpayment")
-        waitTag("overpay_results")
-        val p = calc.property!!; val r = calc.results!!
-        fun expect(amount: Double) = PropertyFmt.gbp(PropertySim.simulate(r, p.annualInterestRate, p.isInterestOnly, amount).interestSaved)
-        rule.onNodeWithTag("overpay_input").assertTextContains("200"); waitText(expect(200.0))
-        click("overpay_preset_500"); waitText(expect(500.0)); rule.onNodeWithTag("overpay_input").assertTextContains("500")
-        click("overpay_preset_50"); waitText(expect(50.0)); click("overpay_preset_100"); waitText(expect(100.0))
-        type("overpay_input", "350"); waitText(expect(350.0))
-        type("overpay_input", "0"); waitText("£0"); waitText("Time saved"); waitText("0y 0m")
-    }
 
     @Test fun contractOverpaymentLoadedFromTheHomeSeedsTheCalculator() {
         val seeded = calcJson.replace("\"monthly_overpayment\":0.0,\"is_interest_only\":false,\"chimnie_api_key\":null}", "\"monthly_overpayment\":275.0,\"is_interest_only\":false,\"chimnie_api_key\":null}")
@@ -291,24 +289,6 @@ class PropertyUiTest {
         click("home_home_2")
         waitFor { posted("POST /api/property/active").any { it.contains("home_2") } }
         waitFor { posted("POST /api/property/calculate").any { it.contains("\"property_id\":\"home_2\"") } }
-    }
-
-    @Test fun addHomeChipShowsTheCountAndOpensTheForm() {
-        showLoaded()
-        waitText("Add Home (2/3)")
-        click("property_add_home"); waitTag("property_form"); waitText("Add a home")
-    }
-
-    @Test fun portfolioViewToggleShowsTotalsAndEachHomeAndHidesAgain() {
-        showLoaded()
-        assertFalse(tagged("property_portfolio"))
-        click("property_portfolio_toggle")
-        waitTag("property_portfolio"); waitText("Full Property Portfolio Overview")
-        val p = calc.portfolio
-        waitText(PropertyFmt.gbp(p.totalValuation)); waitText(PropertyFmt.gbp(p.totalMortgage)); waitText(PropertyFmt.gbp(p.totalEquity)); waitText("2 / 3")
-        waitText("Combined assets across 2 homes · Portfolio LTV: ${PropertyFmt.pct(p.portfolioLtv)}")
-        waitTag("portfolio_item_home_1"); waitTag("portfolio_item_home_2")
-        click("property_portfolio_toggle"); waitFor(3_000) { !tagged("property_portfolio") }
     }
 
     @Test fun tappingAHomeInThePortfolioSwitchesToIt() {
@@ -329,20 +309,22 @@ class PropertyUiTest {
 
     // ================================================================ sync buttons
 
-    @Test fun syncToDashboardPostsAndShowsTheServerMessageAndNotifiesTheDashboard() {
+    @Test fun syncToDashboardPostsShowsTheServerMessageNotifiesTheDashboardAndShowsAFailure() {
         env.route("POST", "/api/property/home_1/sync-dashboard") { env.ok(fixture("property_sync_dashboard.json")) }
         var synced = false
         showLoaded(onSynced = { synced = true })
-        click("property_sync_dashboard")
-        waitTag("property_sync_message"); waitText("✓ Successfully synced My Home to your dashboard.")
-        assertEquals(1, env.count("POST", "/api/property/home_1/sync-dashboard")); waitFor(3_000) { synced }
+        section("success: posts, server message, notifies the dashboard") {
+            click("property_sync_dashboard")
+            waitTag("property_sync_message"); waitText("✓ Successfully synced My Home to your dashboard.")
+            assertEquals(1, env.count("POST", "/api/property/home_1/sync-dashboard")); waitFor(3_000) { synced }
+        }
+        section("failure is shown") {
+            env.route("POST", "/api/property/home_1/sync-dashboard") { env.ok("""{"detail":"Property not found"}""", 404) }
+            click("property_sync_dashboard")
+            waitText("Failed to sync to dashboard: Property not found")
+        }
     }
 
-    @Test fun syncToDashboardFailureIsShown() {
-        env.route("POST", "/api/property/home_1/sync-dashboard") { env.ok("""{"detail":"Property not found"}""", 404) }
-        showLoaded(); click("property_sync_dashboard")
-        waitText("Failed to sync to dashboard: Property not found")
-    }
 
     @Test fun syncLiveDataRecalculatesTheActiveHome() {
         showLoaded()
@@ -384,46 +366,45 @@ class PropertyUiTest {
 
     // ================================================================ settings (edit) form
 
-    @Test fun settingsOpensTheFormFilledWithTheStoredValuesAndLooksUpTheAddresses() {
-        showLoaded()
-        click("property_settings")
-        waitTag("property_form"); waitText("Property settings")
-        rule.onNodeWithTag("pf_name").assertTextContains("My Home"); rule.onNodeWithTag("pf_postcode").assertTextContains("OX11 6GS")
-        rule.onNodeWithTag("pf_address").assertTextContains("12 Example Road Didcot"); rule.onNodeWithTag("pf_uprn").assertTextContains("100120012345")
-        rule.onNodeWithTag("pf_price").assertTextContains("300000"); rule.onNodeWithTag("pf_date").assertTextContains("2022-01"); rule.onNodeWithTag("pf_deposit").assertTextContains("60000")
-        rule.onNodeWithTag("pf_rate").assertTextContains("4.5"); rule.onNodeWithTag("pf_term").assertTextContains("25"); rule.onNodeWithTag("pf_overpay").assertTextContains("0")
-        waitTag("pf_lookup_status"); waitText("3 registered addresses found.")
-        waitTag("pf_delete")
-    }
-
-    @Test fun savingAnEditSendsTheIdAndEveryFieldThenClosesTheFormAndRecalculates() {
+    @Test fun settingsFormPrefillsCancelsBacksOutSavesTheEditAndRemovesFromInside() {
         env.route("POST", "/api/property") { env.ok(list) }
-        showLoaded(); click("property_settings"); waitTag("property_form")
-        type("pf_name", "Dream House"); type("pf_price", "310000"); type("pf_overpay", "150"); click("pf_interest_only")
-        click("pf_save")
-        waitFor { posted("POST /api/property {").size == 1 }
-        val body = posted("POST /api/property {").single()
-        assertTrue(body, body.contains("\"id\":\"home_1\"")); assertTrue(body, body.contains("\"name\":\"Dream House\"")); assertTrue(body, body.contains("\"purchase_price\":310000.0"))
-        assertTrue(body, body.contains("\"monthly_overpayment\":150.0")); assertTrue(body, body.contains("\"is_interest_only\":true")); assertTrue(body, body.contains("\"purchase_date\":\"2022-01\""))
-        assertTrue(body, body.contains("\"postcode\":\"OX11 6GS\"")); assertTrue(body, body.contains("\"deposit\":60000.0"))
-        waitFor { !tagged("property_form") }; waitFor { env.count("POST", "/api/property/calculate") >= 2 }
-    }
-
-    @Test fun cancelAndTheBackChevronCloseTheFormWithoutWriting() {
+        env.route("DELETE", "/api/property/home_1") { env.ok(list) }
         var backed = false
         showLoaded(onBack = { backed = true })
-        click("property_settings"); waitTag("property_form"); click("pf_cancel"); waitFor(3_000) { !tagged("property_form") }
-        click("property_settings"); waitTag("property_form"); rule.onNodeWithTag("back").performClick(); waitFor(3_000) { !tagged("property_form") }
-        assertFalse("back from the form must only close the form", backed); assertEquals(0, posted("POST /api/property {").size)
-        rule.onNodeWithTag("back").performClick(); waitFor(3_000) { backed }
+        section("prefill from the stored values and address lookup") {
+            click("property_settings")
+            waitTag("property_form"); waitText("Property settings")
+            rule.onNodeWithTag("pf_name").assertTextContains("My Home"); rule.onNodeWithTag("pf_postcode").assertTextContains("OX11 6GS")
+            rule.onNodeWithTag("pf_address").assertTextContains("12 Example Road Didcot"); rule.onNodeWithTag("pf_uprn").assertTextContains("100120012345")
+            rule.onNodeWithTag("pf_price").assertTextContains("300000"); rule.onNodeWithTag("pf_date").assertTextContains("2022-01"); rule.onNodeWithTag("pf_deposit").assertTextContains("60000")
+            rule.onNodeWithTag("pf_rate").assertTextContains("4.5"); rule.onNodeWithTag("pf_term").assertTextContains("25"); rule.onNodeWithTag("pf_overpay").assertTextContains("0")
+            waitTag("pf_lookup_status"); waitText("3 registered addresses found.")
+            waitTag("pf_delete")
+        }
+        section("Cancel closes the form without writing") { click("pf_cancel"); waitFor(3_000) { !tagged("property_form") }; assertEquals(0, posted("POST /api/property {").size) }
+        section("back chevron closes only the form, then leaves the screen") {
+            click("property_settings"); waitTag("property_form"); rule.onNodeWithTag("back").performClick(); waitFor(3_000) { !tagged("property_form") }
+            assertFalse("back from the form must only close the form", backed); assertEquals(0, posted("POST /api/property {").size)
+            rule.onNodeWithTag("back").performClick(); waitFor(3_000) { backed }
+        }
+        section("saving an edit sends the id and every field, closes the form and recalculates") {
+            click("property_settings"); waitTag("property_form")
+            type("pf_name", "Dream House"); type("pf_price", "310000"); type("pf_overpay", "150"); click("pf_interest_only")
+            click("pf_save")
+            waitFor { posted("POST /api/property {").size == 1 }
+            val body = posted("POST /api/property {").single()
+            assertTrue(body, body.contains("\"id\":\"home_1\"")); assertTrue(body, body.contains("\"name\":\"Dream House\"")); assertTrue(body, body.contains("\"purchase_price\":310000.0"))
+            assertTrue(body, body.contains("\"monthly_overpayment\":150.0")); assertTrue(body, body.contains("\"is_interest_only\":true")); assertTrue(body, body.contains("\"purchase_date\":\"2022-01\""))
+            assertTrue(body, body.contains("\"postcode\":\"OX11 6GS\"")); assertTrue(body, body.contains("\"deposit\":60000.0"))
+            waitFor { !tagged("property_form") }; waitFor { env.count("POST", "/api/property/calculate") >= 2 }
+        }
+        section("Remove from inside the form asks, then deletes") {
+            click("property_settings"); click("pf_delete")
+            waitText("Remove property?"); click("property_delete_ok")
+            waitFor { env.count("DELETE", "/api/property/home_1") == 1 }
+        }
     }
 
-    @Test fun removeFromInsideTheFormAsksThenDeletes() {
-        env.route("DELETE", "/api/property/home_1") { env.ok(list) }
-        showLoaded(); click("property_settings"); click("pf_delete")
-        waitText("Remove property?"); click("property_delete_ok")
-        waitFor { env.count("DELETE", "/api/property/home_1") == 1 }
-    }
 
     // ================================================================ add form: validation, lookup, auto-fill
 
@@ -431,33 +412,32 @@ class PropertyUiTest {
         showLoaded(); click("property_add_home"); waitTag("property_form")
     }
 
-    @Test fun addFormStartsWithDefaultsAndTheNextHomeName() {
+    @Test fun addFormHasDefaultsRefusesEmptyPostcodeAndEveryLimitLocallyAndRejectsABadLookupPostcode() {
         openAdd()
-        rule.onNodeWithTag("pf_name").assertTextContains("Home 3"); rule.onNodeWithTag("pf_price").assertTextContains("300000"); rule.onNodeWithTag("pf_date").assertTextContains("2022-01")
-        rule.onNodeWithTag("pf_deposit").assertTextContains("60000"); rule.onNodeWithTag("pf_rate").assertTextContains("4.5"); rule.onNodeWithTag("pf_term").assertTextContains("25")
-        assertFalse(tagged("pf_delete"))          // nothing to remove on a new home
-        rule.onNodeWithTag("pf_save").assertIsEnabled()
+        section("defaults and the next home name") {
+            rule.onNodeWithTag("pf_name").assertTextContains("Home 3"); rule.onNodeWithTag("pf_price").assertTextContains("300000"); rule.onNodeWithTag("pf_date").assertTextContains("2022-01")
+            rule.onNodeWithTag("pf_deposit").assertTextContains("60000"); rule.onNodeWithTag("pf_rate").assertTextContains("4.5"); rule.onNodeWithTag("pf_term").assertTextContains("25")
+            assertFalse(tagged("pf_delete"))          // nothing to remove on a new home
+            rule.onNodeWithTag("pf_save").assertIsEnabled()
+        }
+        section("empty postcode is refused locally") {
+            click("pf_save")
+            waitTag("pf_error"); waitTag("pf_err_postcode"); waitText("Postcode is required."); assertEquals(0, posted("POST /api/property {").size)
+        }
+        section("every server limit is checked before sending") {
+            type("pf_postcode", "NOPE"); type("pf_price", "500"); type("pf_date", "2999-01"); type("pf_deposit", "999999"); type("pf_rate", "30"); type("pf_term", "41"); type("pf_overpay", "-5")
+            click("pf_save")
+            listOf("postcode", "price", "date", "deposit", "rate", "term", "overpay").forEach { waitTag("pf_err_$it") }
+            waitText(PropertyRules.BAD_POSTCODE); waitText("Purchase price must be at least £1,000."); waitText("Interest rate must be between 0 and 25%."); waitText("Mortgage term must be between 1 and 40 years.")
+            assertEquals(0, posted("POST /api/property {").size)
+        }
+        section("lookup with a bad postcode says so without calling the server") {
+            type("pf_postcode", "12"); click("pf_lookup")
+            waitTag("pf_lookup_error"); waitText(PropertyRules.BAD_POSTCODE)
+            assertEquals(0, env.fullPaths.count { it.contains("/lookup/") })
+        }
     }
 
-    @Test fun emptyPostcodeIsRefusedLocallyWithAMessage() {
-        openAdd(); click("pf_save")
-        waitTag("pf_error"); waitTag("pf_err_postcode"); waitText("Postcode is required."); assertEquals(0, posted("POST /api/property {").size)
-    }
-
-    @Test fun everyServerLimitIsCheckedBeforeSending() {
-        openAdd()
-        type("pf_postcode", "NOPE"); type("pf_price", "500"); type("pf_date", "2999-01"); type("pf_deposit", "999999"); type("pf_rate", "30"); type("pf_term", "41"); type("pf_overpay", "-5")
-        click("pf_save")
-        listOf("postcode", "price", "date", "deposit", "rate", "term", "overpay").forEach { waitTag("pf_err_$it") }
-        waitText(PropertyRules.BAD_POSTCODE); waitText("Purchase price must be at least £1,000."); waitText("Interest rate must be between 0 and 25%."); waitText("Mortgage term must be between 1 and 40 years.")
-        assertEquals(0, posted("POST /api/property {").size)
-    }
-
-    @Test fun lookupWithABadPostcodeSaysSoWithoutCallingTheServer() {
-        openAdd(); type("pf_postcode", "12"); click("pf_lookup")
-        waitTag("pf_lookup_error"); waitText(PropertyRules.BAD_POSTCODE)
-        assertEquals(0, env.fullPaths.count { it.contains("/lookup/") })
-    }
 
     private fun lookupJson(n: Int, withUprns: Boolean = true): String {
         val addr = (1..n).map { "$it High Street Didcot" }
@@ -469,37 +449,66 @@ class PropertyUiTest {
         type("pf_postcode", "ox11 6gs"); click("pf_lookup"); waitTag("pf_lookup_status")
     }
 
-    @Test fun lookupShowsAFilterAndTheAddressesAndPickingCollapsesTheListIntoASelectedCard() {
+    @Test fun lookupChooserListsFiltersKeepsOriginalPositionPicksCollapsesAndChangeAddressReplacesTheSelection() {
         lookedUp(); waitText("3 registered addresses found.")
-        waitTag("pf_filter"); waitTag("pf_addresses"); waitTag("pf_addr_0"); waitTag("pf_addr_1"); waitTag("pf_addr_2"); waitText("Flat 2 14 Example Road Didcot")
-        assertFalse(tagged("pf_selected")); assertFalse(tagged("pf_uprn_picker"))          // no separate UPRN list while addresses exist
-        click("pf_addr_1")
-        waitTag("pf_selected"); waitFor(3_000) { !tagged("pf_addresses") }
-        assertFalse(tagged("pf_addr_0")); assertFalse(tagged("pf_addr_1")); assertFalse(tagged("pf_filter"))
-        rule.onNodeWithTag("pf_selected_address").assertTextContains("12 Example Road Didcot"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012345")   // matched by position
-        rule.onNodeWithTag("pf_address").assertTextContains("12 Example Road Didcot"); rule.onNodeWithTag("pf_uprn").assertTextContains("100120012345")
-        waitTag("pf_staged"); waitTag("pf_autofill")                                          // the completion record sits right under the card
+        section("lists the filter and every address, nothing selected, no UPRN list") {
+            waitTag("pf_filter"); waitTag("pf_addresses"); waitTag("pf_addr_0"); waitTag("pf_addr_1"); waitTag("pf_addr_2"); waitText("Flat 2 14 Example Road Didcot")
+            assertFalse(tagged("pf_selected")); assertFalse(tagged("pf_uprn_picker"))          // no separate UPRN list while addresses exist
+        }
+        section("filter with no match says so and clearing brings the list back") {
+            type("pf_filter", "zzz"); waitTag("pf_no_match"); waitText("No address matches"); assertFalse(tagged("pf_addr_0"))
+            rule.onNodeWithTag("pf_filter").performTextClearance(); waitFor(3_000) { tagged("pf_addr_0") && !tagged("pf_no_match") }
+        }
+        section("filter narrows by tokens in any order and case and keeps the original position") {
+            type("pf_filter", "FLAT  road")
+            waitFor(3_000) { !tagged("pf_addr_0") && !tagged("pf_addr_1") }; waitTag("pf_addr_2")
+            click("pf_addr_2"); waitTag("pf_selected"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012350")   // index 2 in the full list, not 0 in the filtered one
+        }
+        section("Change address reopens the list") {
+            click("pf_change_address"); waitTag("pf_addresses"); waitTag("pf_filter"); assertFalse(tagged("pf_selected"))
+            rule.onNodeWithTag("pf_filter").performTextClearance(); waitTag("pf_addr_1")
+        }
+        section("picking collapses the list into a selected card") {
+            click("pf_addr_1")
+            waitTag("pf_selected"); waitFor(3_000) { !tagged("pf_addresses") }
+            assertFalse(tagged("pf_addr_0")); assertFalse(tagged("pf_addr_1")); assertFalse(tagged("pf_filter"))
+            rule.onNodeWithTag("pf_selected_address").assertTextContains("12 Example Road Didcot"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012345")   // matched by position
+            rule.onNodeWithTag("pf_address").assertTextContains("12 Example Road Didcot"); rule.onNodeWithTag("pf_uprn").assertTextContains("100120012345")
+            waitTag("pf_staged"); waitTag("pf_autofill")                                          // the completion record sits right under the card
+        }
+        section("another pick replaces the selection") {
+            click("pf_change_address"); waitTag("pf_addresses"); waitTag("pf_filter"); assertFalse(tagged("pf_selected"))
+            click("pf_addr_2"); waitTag("pf_selected")
+            rule.onNodeWithTag("pf_selected_address").assertTextContains("Flat 2 14 Example Road Didcot"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012350")
+        }
     }
 
-    @Test fun changeAddressReopensTheListAndAnotherPickReplacesTheSelection() {
-        lookedUp(); click("pf_addr_1"); waitTag("pf_selected")
-        click("pf_change_address"); waitTag("pf_addresses"); waitTag("pf_filter"); assertFalse(tagged("pf_selected"))
-        click("pf_addr_2"); waitTag("pf_selected")
-        rule.onNodeWithTag("pf_selected_address").assertTextContains("Flat 2 14 Example Road Didcot"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012350")
-    }
-
-    @Test fun filterNarrowsTheListByTokensAnyOrderAndCaseAndKeepsTheOriginalPosition() {
+    @Test fun addressWithoutASoldRecordHasNoAutoFillWhileOneWithARecordAutoFillsAndTypedAddressKeepsTheCard() {
+        env.route("POST", "/api/property") { env.ok(list) }
         lookedUp()
-        type("pf_filter", "FLAT  road")
-        waitFor(3_000) { !tagged("pf_addr_0") && !tagged("pf_addr_1") }; waitTag("pf_addr_2")
-        click("pf_addr_2"); waitTag("pf_selected"); rule.onNodeWithTag("pf_selected_uprn").assertTextContains("UPRN: 100120012350")   // index 2 in the full list, not 0 in the filtered one
+        section("address without a sold record shows no auto-fill") {
+            click("pf_addr_0")
+            waitFor { runCatching { rule.onNodeWithTag("pf_address").assertTextContains("10 Example Road Didcot") }.isSuccess }
+            waitTag("pf_selected"); assertFalse(tagged("pf_sold_record")); assertFalse(tagged("pf_autofill")); assertFalse(tagged("pf_staged"))
+        }
+        section("sold record offers auto-fill that sets price, deposit, date") {
+            click("pf_change_address"); waitTag("pf_addresses")
+            click("pf_addr_2")                                                             // the flat, sold for £180,000 in May 2020
+            waitTag("pf_sold_record"); waitText("Last sold £180,000 on 20 May 2020")
+            click("pf_autofill")
+            waitFor { runCatching { rule.onNodeWithTag("pf_price").assertTextContains("180000") }.isSuccess }
+            rule.onNodeWithTag("pf_deposit").assertTextContains("36000"); rule.onNodeWithTag("pf_date").assertTextContains("2020-05")
+        }
+        section("typing in the address field after picking keeps the card and the form working") {
+            click("pf_change_address"); waitTag("pf_addresses")
+            click("pf_addr_1"); waitTag("pf_selected")
+            type("pf_address", "My own address")
+            rule.onNodeWithTag("pf_selected_address").assertTextContains("12 Example Road Didcot")
+            click("pf_save"); waitFor { posted("POST /api/property {").size == 1 }
+            assertTrue(posted("POST /api/property {").single().contains("\"address_line\":\"My own address\""))
+        }
     }
 
-    @Test fun filterWithNoMatchSaysSoAndClearingItBringsTheListBack() {
-        lookedUp()
-        type("pf_filter", "zzz"); waitTag("pf_no_match"); waitText("No address matches"); assertFalse(tagged("pf_addr_0"))
-        rule.onNodeWithTag("pf_filter").performTextClearance(); waitFor(3_000) { tagged("pf_addr_0") && !tagged("pf_no_match") }
-    }
 
     @Test fun moreThanSixAddressesShowSixAndTheNarrowHint() {
         lookedUp(lookupJson(9)); waitText("9 registered addresses found.")
@@ -514,31 +523,6 @@ class PropertyUiTest {
         waitTag("pf_uprn_picker"); assertFalse(tagged("pf_filter")); assertFalse(tagged("pf_addresses"))
         click("pf_uprn_picker"); waitTag("pf_uprn_1"); rule.onNodeWithTag("pf_uprn_1").performClick()
         waitFor { runCatching { rule.onNodeWithTag("pf_uprn").assertTextContains("U2") }.isSuccess }
-    }
-
-    @Test fun typingInTheAddressFieldAfterPickingKeepsTheCardAndTheFormWorking() {
-        env.route("POST", "/api/property") { env.ok(list) }
-        lookedUp(); click("pf_addr_1"); waitTag("pf_selected")
-        type("pf_address", "My own address")
-        rule.onNodeWithTag("pf_selected_address").assertTextContains("12 Example Road Didcot")
-        click("pf_save"); waitFor { posted("POST /api/property {").size == 1 }
-        assertTrue(posted("POST /api/property {").single().contains("\"address_line\":\"My own address\""))
-    }
-
-    @Test fun soldRecordOffersAutoFillThatSetsPriceDepositDateAndType() {
-        openAdd(); type("pf_postcode", "OX11 6GS"); click("pf_lookup"); waitTag("pf_lookup_status")
-        click("pf_addr_2")                                                             // the flat, sold for £180,000 in May 2020
-        waitTag("pf_sold_record"); waitText("Last sold £180,000 on 20 May 2020")
-        click("pf_autofill")
-        waitFor { runCatching { rule.onNodeWithTag("pf_price").assertTextContains("180000") }.isSuccess }
-        rule.onNodeWithTag("pf_deposit").assertTextContains("36000"); rule.onNodeWithTag("pf_date").assertTextContains("2020-05")
-    }
-
-    @Test fun addressWithoutASoldRecordShowsNoAutoFill() {
-        openAdd(); type("pf_postcode", "OX11 6GS"); click("pf_lookup"); waitTag("pf_lookup_status")
-        click("pf_addr_0")
-        waitFor { runCatching { rule.onNodeWithTag("pf_address").assertTextContains("10 Example Road Didcot") }.isSuccess }
-        waitTag("pf_selected"); assertFalse(tagged("pf_sold_record")); assertFalse(tagged("pf_autofill")); assertFalse(tagged("pf_staged"))
     }
 
     @Test fun lookupRateLimit429AndInvalid422ShowTheirMessages() {
